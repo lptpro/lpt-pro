@@ -1,4 +1,4 @@
-; LPT Pro - Windows installer (Inno Setup 6, free: https://jrsoftware.org/isinfo.php)
+; LPT Pro - Windows installer (Inno Setup 6.6 or newer for the dark look, free: https://jrsoftware.org/isinfo.php)
 ; Build:  ISCC.exe /DAppVersion=0.16.0 /DDistDir=..\..\dist\LPTPro packaging\windows\lptpro.iss
 ; Installs for the current user only (no administrator rights needed).
 
@@ -25,7 +25,19 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
+; Dark look with the mascot (needs Inno Setup 6.6 or newer; older versions build the plain look)
+#if VER >= EncodeVer(6,7,0)
+WizardStyle=modern dark hidebevels
+#elif VER >= EncodeVer(6,6,0)
+WizardStyle=modern dark
+#else
 WizardStyle=modern
+#endif
+#if VER >= EncodeVer(6,5,2)
+WizardImageFile=wizard\panel-202.png,wizard\panel-269.png,wizard\panel-336.png,wizard\panel-403.png,wizard\panel-430.png,wizard\panel-551.png
+WizardImageBackColor=$001B1715
+WizardSmallImageFile=wizard\small-58.png,wizard\small-77.png,wizard\small-97.png,wizard\small-116.png,wizard\small-124.png
+#endif
 SetupIconFile=..\..\lptpro\icon.ico
 UninstallDisplayIcon={app}\LPTPro.exe
 UninstallDisplayName=LPT Pro
@@ -39,6 +51,13 @@ ChangesAssociations=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+WelcomeLabel1=Ready to back up your iPhone
+WelcomeLabel2=LPT Pro copies the photos and videos from your iPhone to this PC, checks every copy, and sorts them by date.%n%nIt never changes or deletes anything on your iPhone.%n%nClick Next to continue.
+FinishedHeadingLabel=All set!
+FinishedLabelNoIcons=LPT Pro is installed. Plug in your iPhone with a cable, unlock it, and tap "Trust" when it asks.
+FinishedLabel=LPT Pro is installed. Plug in your iPhone with a cable, unlock it, and tap "Trust" when it asks.%n%nYou can start it any time from the Start menu.
 
 [Tasks]
 Name: "desktopicon"; Description: "Put an LPT Pro icon on the desktop"; GroupDescription: "Shortcuts:"
@@ -60,6 +79,7 @@ const
   CrossMark = #$2716;
 
 var
+  OkColor, WarnColor: TColor;
   CheckPage: TWizardPage;
   PythonLabel, AppleLabel, AppleNote: TNewStaticText;
   StoreButton, RecheckButton: TNewButton;
@@ -79,15 +99,15 @@ begin
   if AppleServiceInstalled() then
   begin
     AppleLabel.Caption := CheckMark + '  Apple''s iPhone USB service: found. You''re all set.';
-    AppleLabel.Font.Color := clGreen;
+    AppleLabel.Font.Color := OkColor;
     AppleNote.Caption := 'iTunes is not required and not recommended.';
     StoreButton.Visible := False;
     RecheckButton.Visible := False;
   end
   else
   begin
-    AppleLabel.Caption := CrossMark + '  Apple''s iPhone USB service: NOT found.';
-    AppleLabel.Font.Color := $004A99F2;
+    AppleLabel.Caption := CrossMark + '  Apple''s iPhone USB service: not found.';
+    AppleLabel.Font.Color := WarnColor;
     AppleNote.Caption :=
       'LPT Pro needs the free "Apple Devices" app from the Microsoft Store to talk to an ' +
       'iPhone over the USB cable.' + #13#10 + #13#10 +
@@ -111,10 +131,38 @@ begin
   UpdateAppleStatus();
 end;
 
+{ own text colours: keep them even when the dark style is active }
+procedure Colourful(L: TNewStaticText);
+begin
+#if VER >= EncodeVer(6,6,0)
+  L.StyleElements := L.StyleElements - [seFont];
+#endif
+end;
+
+function DarkLook(): Boolean;
+begin
+#if VER >= EncodeVer(6,6,0)
+  Result := IsDarkInstallMode;
+#else
+  Result := False;
+#endif
+end;
+
 procedure InitializeWizard();
 var
   top: Integer;
 begin
+  if DarkLook() then
+  begin
+    OkColor := $00A8D67F;      { soft green }
+    WarnColor := $004A99F2;    { orange }
+  end
+  else
+  begin
+    OkColor := $00008A00;      { green }
+    WarnColor := $00006ACC;    { dark orange }
+  end;
+
   CheckPage := CreateCustomPage(wpWelcome, 'Checking this PC',
     'LPT Pro looks for what it needs to talk to an iPhone.');
 
@@ -122,7 +170,8 @@ begin
   PythonLabel.Parent := CheckPage.Surface;
   PythonLabel.Top := 0;
   PythonLabel.Font.Style := [fsBold];
-  PythonLabel.Font.Color := clGreen;
+  Colourful(PythonLabel);
+  PythonLabel.Font.Color := OkColor;
   PythonLabel.Caption := CheckMark + '  Python: not needed. LPT Pro has everything it needs built in.';
 
   top := PythonLabel.Top + ScaleY(28);
@@ -130,6 +179,7 @@ begin
   AppleLabel.Parent := CheckPage.Surface;
   AppleLabel.Top := top;
   AppleLabel.Font.Style := [fsBold];
+  Colourful(AppleLabel);
 
   AppleNote := TNewStaticText.Create(CheckPage);
   AppleNote.Parent := CheckPage.Surface;

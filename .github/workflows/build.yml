@@ -47,8 +47,12 @@ jobs:
       - name: Installer (.exe) and test zip
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          # a recent Inno Setup (6.6 or newer) builds the dark installer with the mascot
+          choco upgrade innosetup -y --no-progress
+          $iscc = Get-ChildItem "${env:ProgramFiles}\Inno Setup *\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue |
+                  Sort-Object { $_.VersionInfo.FileVersionRaw } -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw "Inno Setup not found" }
+          Write-Host "Using $iscc ($((Get-Item $iscc).VersionInfo.FileVersion))"
           $ver = python -c "import lptpro; print(lptpro.__version__)"
           & $iscc /Q "/DAppVersion=$ver" "/DDistDir=..\..\dist\LPTPro" packaging\windows\lptpro.iss
           if ($LASTEXITCODE -ne 0) { throw "installer build failed" }

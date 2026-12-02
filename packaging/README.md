@@ -67,3 +67,10 @@ pyinstaller --noconfirm packaging/lptpro.spec          # -> dist/LPTPro/
 packaging/linux/build_deb.sh dist/LPTPro out           # Linux
 powershell -File packaging\windows\build_msix.ps1 -Dist dist\LPTPro -Out out   # Windows (Windows SDK needed)
 ```
+
+## Installer pictures
+
+The mascot pictures in the Windows installer (`packaging/windows/wizard/`) are drawn from
+`lptpro/icon.png` by `packaging/windows/make_wizard_images.py`. Run it again after changing
+the icon. The dark look needs Inno Setup 6.6 or newer (the GitHub build installs the newest);
+older versions build the plain light look.

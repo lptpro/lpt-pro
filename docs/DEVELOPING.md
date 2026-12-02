@@ -46,6 +46,7 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
 | `lptpro/heic.py` | HEIF container reader (rotation, colour profile, EXIF, embedded thumbnail); decoding through WIC on Windows, pillow-heif on Linux; HEIC → JPEG |
 | `lptpro/videothumbs.py` | video tiles for videos without an iPhone thumbnail: a seekable `QIODevice` over the phone + `QMediaPlayer` slots |
 | `lptpro/album.py` | Album mode: the backup folder as a browsable grid (FolderBackend + the same tiles and viewer), "Show in folder" |
+| `lptpro/drives.py` | what kind of drive a folder is on (SSD, hard drive, USB, network), for the pace of PC-to-PC copies |
 | `lptpro/importer.py` | "Add downloaded photos": a folder or zip files fed to the copy engine (ZipSource) |
 | `lptpro/preview.py` | viewer window: photo zoom/pan, video player (Qt Quick display, `video.qml`) |
 | `lptpro/ui.py` | main window, grid, selection, folder tree, problems list, setup card, Done card, style sheet |
@@ -70,6 +71,12 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
 - **iCloud-only originals**: the item reports no storage blocks (`st_blocks == 0`) and
   reading it fails with `NO_RESOURCES`. Trust this only when an ordinary file reads fine
   at the same time. Otherwise the phone's file service is unwell, not offloaded.
+- **Several files at a time** only for PC-to-PC copies (Add downloaded photos, Export
+  favorites): `CopyWorker(parallel=True)`. It starts at 2 and adds one while the speed
+  improves by more than 10 %, up to the cores (at most 8, or 12 with HEIC to JPEG). Hard
+  drives, USB sticks, network drives and zip files stay at 2. Picking a free name and moving
+  the file there happen together under one lock, so two files with the same name never
+  overwrite each other. The iPhone is always one file at a time.
 - **Dates**: the phone's file date is when the item arrived on *this* phone (it can be a
   restore date). The grid and the folders use the date taken from inside the file.
 - **Smooth video on variable-refresh screens**: while playing, `video.qml` redraws on

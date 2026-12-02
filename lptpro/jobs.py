@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import hashlib
 import io
+import itertools
 import logging
 import os
 import sys
@@ -15,7 +16,8 @@ from PySide6.QtCore import QThread, Signal
 
 from . import _OLD_TEMP_DIR_NAME, TEMP_DIR_NAME
 from .backup_index import hide_folder
-from .device import DeviceError, DeviceGone, is_no_resources, is_not_on_phone
+from . import drives
+from .device import AfcBackend, DeviceError, DeviceGone, is_no_resources, is_not_on_phone
 from . import heic
 from .media import TEMPLATES, MediaItem, capture_date, capture_date_f, scan_phone, set_file_times
 
@@ -189,9 +191,15 @@ class CopyWorker(QThread):
 
     def __init__(self, device, index, items: list[MediaItem], dest_root: str, template: str,
                  set_dates=True, include_aae=False, skip_backed_up=True,
-                 heic_to_jpeg=False, keep_heic=False):
+                 heic_to_jpeg=False, keep_heic=False, parallel=False):
         super().__init__()
         self.device, self.index = device, index
+        # several files at a time: only for copies from a folder or zip files on this PC.
+        # The iPhone is always copied one file at a time (its file service is easily overloaded).
+        self.parallel = parallel and not isinstance(device, AfcBackend)
+        self._tmp_ids = itertools.count(1)
+        self._place_lock = threading.Lock()
+        self._tl = threading.local()
         self.items = list(items)
         self.dest_root = dest_root
         self.template = TEMPLATES.get(template, TEMPLATES["Year / Month"])
@@ -215,8 +223,6 @@ class CopyWorker(QThread):
         background_priority("below")
         total = len(self.items)
         total_bytes = sum(i.size for i in self.items) or 1
-        copied = skipped = failed = 0
-        moved = 0
         t0 = time.monotonic()
         tmp_dir = os.path.join(self.dest_root, TEMP_DIR_NAME)
         os.makedirs(tmp_dir, exist_ok=True)
@@ -227,6 +233,26 @@ class CopyWorker(QThread):
             os.rmdir(os.path.join(self.dest_root, _OLD_TEMP_DIR_NAME))
         except OSError:
             pass
+        if self.parallel:
+            copied, skipped, failed, lost = self._run_parallel(tmp_dir, total, total_bytes, t0)
+        else:
+            copied, skipped, failed, lost = self._run_serial(tmp_dir, total, total_bytes, t0)
+
+        _clear_partials(tmp_dir)
+        try:
+            os.rmdir(tmp_dir)
+        except OSError:
+            pass
+        self.index.save_cache()
+        self.index.save_ledger()
+        self.progress.emit(total, total, "", 0, 0)
+        if lost:
+            self.device_lost.emit(copied)
+        self.finished_all.emit(copied, skipped, failed, self._cancel or lost)
+
+    # -- one file at a time (the iPhone) ------------------------------------
+    def _run_serial(self, tmp_dir, total, total_bytes, t0):
+        copied = skipped = failed = moved = 0
         lost = False
         in_a_row, last_reason, retried, streak = 0, "", set(), []
 
@@ -316,22 +342,136 @@ class CopyWorker(QThread):
                     break
                 continue
             in_a_row, streak = 0, []
+        return copied, skipped, failed, lost
 
-        _clear_partials(tmp_dir)
+    # -- several at a time (PC to PC) -----------------------------------------
+    START = 2               # files at a time to begin with
+    STEP_SECONDS = 3.0      # how long to measure before deciding to add another
+    FILE_COST = 1_000_000   # each file costs about as much as 1 MB of data (opening, checking, dates)
+
+    def max_at_once(self) -> int:
+        """How many files at a time this copy may use, from the kind of drives involved."""
+        src = getattr(self.device, "root", None)
+        k = drives.slowest(src, self.dest_root)
+        if k in drives.SLOW or not src:          # hard drive, USB stick, network, zip files
+            cap = 2
+        else:
+            cores = os.cpu_count() or 4
+            cap = max(2, min(cores, 12 if self.heic_to_jpeg else 8))
+        log.info("PC-to-PC copy: %s, up to %d files at a time", k, cap)
+        return cap
+
+    def _one(self, it: MediaItem, tmp_dir: str):
+        """Worker thread: one item. Returns ("skipped" | "copied" | "cancelled", local path)."""
+        self._pause.wait()
+        if self._cancel:
+            return "cancelled", None
+        if self.skip_backed_up:
+            m = self.index.find_match(it.size, lambda: self.device.head_hash(it.path, it.size))
+            if m:
+                return "skipped", m
+        self._tl.already_there = False
+        local = self._copy_one(it, tmp_dir, lambda b: None)
+        if local is None:
+            return "cancelled", None
+        if self._tl.already_there:          # the same photo came twice in this batch
+            return "skipped", local
+        self.index.add(local)
+        return "copied", local
+
+    def _run_parallel(self, tmp_dir, total, total_bytes, t0):
+        from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+        copied = skipped = failed = moved = 0
+        lost = False
+        in_a_row = 0
+        cap = self.max_at_once()
+        at_once = min(self.START, cap)
+        settled = cap <= at_once
+        best = 0.0
+        window_t, window_work, window_files = time.monotonic(), 0, 0
+        just_added = False
+        todo = list(self.items)
+        todo.reverse()
+        running = {}
+        done_n = 0
+        pool = ThreadPoolExecutor(max_workers=cap, thread_name_prefix="copy",
+                                  initializer=background_priority, initargs=("below",))
         try:
-            os.rmdir(tmp_dir)
-        except OSError:
-            pass
-        self.index.save_cache()
-        self.index.save_ledger()
-        self.progress.emit(total, total, "", 0, 0)
-        if lost:
-            self.device_lost.emit(copied)
-        self.finished_all.emit(copied, skipped, failed, self._cancel or lost)
+            while True:
+                while todo and len(running) < at_once and not self._cancel:
+                    it = todo.pop()
+                    if it.extra.get("cloud"):
+                        self.cloud_skipped += 1
+                        self.item_cloud.emit(it.path)
+                        done_n += 1
+                        continue
+                    running[pool.submit(self._one, it, tmp_dir)] = it
+                if not running:
+                    break
+                finished, _ = wait(list(running), timeout=0.5, return_when=FIRST_COMPLETED)
+                for fut in finished:
+                    it = running.pop(fut)
+                    done_n += 1
+                    try:
+                        what, local = fut.result()
+                    except DeviceGone:
+                        log.warning("source went away during copy at %s", it.path)
+                        lost = True
+                        self._cancel = True
+                        continue
+                    except Exception as e:
+                        log.exception("copy failed: %s", it.path)
+                        failed += 1
+                        in_a_row += 1
+                        self.item_failed.emit(it.path, str(e))
+                        if in_a_row >= 5 and not self._cancel:
+                            log.warning("copy stopped: %d files in a row failed (%s)", in_a_row, e)
+                            self.stopped_failing.emit(in_a_row, str(e))
+                            self._cancel = True
+                        continue
+                    if what == "cancelled":
+                        continue
+                    in_a_row = 0
+                    moved += it.size
+                    window_work += it.size + self.FILE_COST
+                    window_files += 1
+                    if what == "skipped":
+                        skipped += 1
+                    else:
+                        copied += 1
+                    self.item_done.emit(it.path, local)
+                if finished:
+                    elapsed = max(time.monotonic() - t0, 0.001)
+                    speed = moved / elapsed
+                    eta = (total_bytes - moved) / speed if speed > 0 else 0
+                    last = running[next(iter(running))].name if running else ""
+                    self.progress.emit(min(done_n, total), total, last, speed, eta)
+
+                # more at a time while that keeps making it faster
+                now = time.monotonic()
+                if not self._pause.is_set():
+                    window_t, window_work, window_files = now, 0, 0     # don't measure a pause
+                elif not settled and now - window_t >= self.STEP_SECONDS and window_files >= 3 * at_once:
+                    rate = window_work / (now - window_t)
+                    if rate > best * 1.10 and at_once < cap:
+                        best = rate
+                        at_once += 1
+                        just_added = True
+                        log.info("copying %d files at a time (%.1f MB/s so far)", at_once, rate / 1e6)
+                    else:
+                        if just_added and rate <= best * 1.10:
+                            at_once -= 1         # the last one added didn't help
+                        settled = True
+                        log.info("settled on %d files at a time (%.1f MB/s)", at_once, max(rate, best) / 1e6)
+                    window_t, window_work, window_files = now, 0, 0
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+        return copied, skipped, failed, lost
 
     # -- one file -----------------------------------------------------------
     def _copy_one(self, it: MediaItem, tmp_dir: str, on_bytes) -> str | None:
-        tmp = os.path.join(tmp_dir, it.name + ".part")
+        tmp = os.path.join(tmp_dir, f"{next(self._tmp_ids)}-{it.name}.part")
         try:
             return self._copy_one_inner(it, tmp)
         finally:
@@ -411,10 +551,12 @@ class CopyWorker(QThread):
                 raise IOError("Verification failed (end of file differs from the phone) - file not saved")
 
     def _place(self, src: str, folder: str, name: str, digest: bytes, when) -> str:
-        dest = self._unique(folder, name, digest)
-        if dest is None:  # identical file already there
-            return os.path.join(folder, name)
-        os.replace(src, dest)
+        with self._place_lock:     # several files at a time: pick the free name and claim it together
+            dest, same = self._unique(folder, name, digest)
+            if same:          # identical file already there (perhaps copied a moment ago)
+                self._tl.already_there = True
+                return dest
+            os.replace(src, dest)
         if self.set_dates:
             try:
                 set_file_times(dest, when)
@@ -451,8 +593,8 @@ class CopyWorker(QThread):
         self.index.add_converted(it.size, local_head_hash(verified_heic, it.size), dest, it.name)
         return dest
 
-    def _unique(self, folder: str, name: str, digest: bytes) -> str | None:
-        """Never overwrite. Same name + same content -> None (already there)."""
+    def _unique(self, folder: str, name: str, digest: bytes) -> tuple[str, bool]:
+        """Never overwrite: a free name, or (path, True) when the same content is already there."""
         stem, ext = os.path.splitext(name)
         cand, k = os.path.join(folder, name), 1
         while os.path.exists(cand):
@@ -462,12 +604,12 @@ class CopyWorker(QThread):
                     for b in iter(lambda: f.read(self.CHUNK), b""):
                         h.update(b)
                 if h.digest() == digest:
-                    return None
+                    return cand, True
             except OSError:
                 pass
             cand = os.path.join(folder, f"{stem} ({k}){ext}")
             k += 1
-        return cand
+        return cand, False
 
     def _copy_sidecar(self, it: MediaItem, local_media: str):
         try:

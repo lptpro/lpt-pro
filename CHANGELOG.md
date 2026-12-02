@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.24.0
+- Faster "Add downloaded photos" and "Export favorites": on fast drives (SSD / NVMe) several
+  files are copied at a time. LPT Pro starts with 2, adds more while that keeps making it
+  faster, and stops when it doesn't. Hard drives, USB sticks, network drives and zip files
+  stay at 2 at a time. HEIC to JPEG conversion is shared across the processor's cores.
+  Every file is still verified, and nothing is ever overwritten. Copies from the iPhone
+  are still one file at a time (the iPhone's file service is easily overloaded).
+- New look for the Windows installer: dark, with the mascot, friendlier wording, and colour
+  ticks on the "Checking this PC" page.
+
 ## 0.23.2
 - While a video plays, tiles you scroll to still appear when they're quick to make (photos,
   and videos with a ready-made preview). Playback still comes first: nothing else that would

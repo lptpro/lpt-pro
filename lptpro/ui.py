@@ -2323,7 +2323,7 @@ class MainWindow(QMainWindow):
                         on_done=None):
         w = CopyWorker(source, index, items, dest_root, template,
                        set_dates=self.opt_dates.isChecked(), include_aae=False, skip_backed_up=True,
-                       heic_to_jpeg=jpeg, keep_heic=keep_heic)
+                       heic_to_jpeg=jpeg, keep_heic=keep_heic, parallel=True)
         w.progress.connect(self.on_copy_progress)
         if on_done is not None:
             w.item_done.connect(on_done)

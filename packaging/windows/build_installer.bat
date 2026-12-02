@@ -26,11 +26,11 @@ copy /y THIRD-PARTY-NOTICES.md dist\LPTPro\licenses\ >nul
 .venv-build\Scripts\pip-licenses --with-license-file --no-license-path --format=plain-vertical --ignore-packages pyinstaller pyinstaller-hooks-contrib pip-licenses altgraph prettytable wcwidth packaging setuptools pip pefile pywin32-ctypes > dist\LPTPro\licenses\THIRD-PARTY-LICENSES.txt
 
 set "ISCC="
-for %%p in ("%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" "%ProgramFiles%\Inno Setup 6\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe") do if exist %%p set "ISCC=%%~p"
+for %%p in ("%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" "%ProgramFiles%\Inno Setup 6\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" "%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe" "%ProgramFiles%\Inno Setup 7\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe") do if exist %%p set "ISCC=%%~p"
 if not defined ISCC (
   echo Installing Inno Setup ^(free installer builder^)...
   winget install -e --id JRSoftware.InnoSetup --scope user --accept-package-agreements --accept-source-agreements
-  for %%p in ("%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" "%ProgramFiles%\Inno Setup 6\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe") do if exist %%p set "ISCC=%%~p"
+  for %%p in ("%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" "%ProgramFiles%\Inno Setup 6\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" "%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe" "%ProgramFiles%\Inno Setup 7\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe") do if exist %%p set "ISCC=%%~p"
 )
 if not defined ISCC ( echo Inno Setup not found. Get it from https://jrsoftware.org/isdl.php & pause & exit /b 1 )
 
