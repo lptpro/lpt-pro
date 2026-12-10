@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.25.1
+- Album mode: "Oldest first" shows the oldest photos and videos at the top (newest first stays
+  the default). LPT Pro remembers the choice.
+
+## 0.25.0
+- Make MP4 copies of your videos (Album mode): MOV videos get an MP4 copy (H.264) that plays on
+  practically any TV, computer, phone or browser. The MOV originals are always kept; each MP4
+  goes next to its MOV, with the same date and place.
+  - Two sizes: Full size, or Smaller (1080p, about a quarter of the space).
+  - All videos that don't have an MP4 yet, or just the ones you select (right-click works too).
+  - Tiles show MP4 ✓, MP4 WAITING or MAKING MP4; Show → "Videos with / without MP4".
+  - Pause, Stop, or close LPT Pro at any time: the list of waiting videos is saved after every
+    video, so even after a power cut LPT Pro offers to continue where it left off.
+  - Live Photo clips (and clips under 4 seconds) are left as they are.
+  - iPhone HDR videos are converted so their colours look right on ordinary screens.
+  - Uses the graphics card when it can; waits while you watch a video.
+  - Each MP4 is checked (it opens, has the right length, its start and end play) before it counts.
+- Windows: the FFmpeg video converter is now included. Linux: the .deb installs it.
+
 ## 0.24.0
 - Faster "Add downloaded photos" and "Export favorites": on fast drives (SSD / NVMe) several
   files are copied at a time. LPT Pro starts with 2, adds more while that keeps making it

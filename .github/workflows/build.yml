@@ -34,6 +34,32 @@ jobs:
           mkdir -p dist/LPTPro/licenses
           cp LICENSE THIRD-PARTY-NOTICES.md dist/LPTPro/licenses/
           pip-licenses --with-license-file --no-license-path --format=plain-vertical --ignore-packages pyinstaller pyinstaller-hooks-contrib pip-licenses altgraph prettytable wcwidth packaging setuptools pip > dist/LPTPro/licenses/THIRD-PARTY-LICENSES.txt
+      - name: Video converter (FFmpeg, for MP4 copies)
+        shell: pwsh
+        run: |
+          # unmodified GPL builds (with x264 and graphics-card encoders); the newest release that's there
+          $names = "ffmpeg-n8.0-latest-win64-gpl-shared-8.0.zip", "ffmpeg-n7.1-latest-win64-gpl-shared-7.1.zip",
+                   "ffmpeg-master-latest-win64-gpl-shared.zip"
+          $got = $null
+          foreach ($n in $names) {
+            try {
+              Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$n" -OutFile ffmpeg.zip
+              $got = $n; break
+            } catch { Write-Host "not available: $n" }
+          }
+          if (-not $got) { throw "could not download FFmpeg" }
+          Write-Host "Using $got"
+          Expand-Archive ffmpeg.zip -DestinationPath ffx
+          $exe = Get-ChildItem ffx -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          New-Item -ItemType Directory dist\LPTPro\ffmpeg -Force | Out-Null
+          Get-ChildItem $exe.Directory.FullName | Where-Object { $_.Name -ne "ffplay.exe" } |
+            Copy-Item -Destination dist\LPTPro\ffmpeg\
+          $lic = Get-ChildItem ffx -Recurse -Filter LICENSE.txt | Select-Object -First 1
+          if ($lic) { Copy-Item $lic.FullName dist\LPTPro\licenses\FFmpeg-LICENSE.txt }
+          & dist\LPTPro\ffmpeg\ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          $filters = (& dist\LPTPro\ffmpeg\ffmpeg.exe -hide_banner -filters) -join "`n"
+          if ($filters -notmatch " zscale ") { throw "this FFmpeg build can't convert HDR videos (no zscale)" }
+          if (-not (Test-Path dist\LPTPro\ffmpeg\ffprobe.exe)) { throw "ffprobe missing" }
       - name: Store package (MSIX)
         env:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}

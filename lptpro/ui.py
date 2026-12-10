@@ -71,7 +71,7 @@ class GridModel(QAbstractListModel):
         self.selected: set[str] = set()
         self.thumbs: dict[str, QPixmap] = {}
         self.requested: set[str] = set()
-        self.show = "all"         # all | phone | icloud | missing | fav
+        self.show = "all"         # all | phone | icloud | missing | fav | mp4 | nomp4
         self.current = None       # the item open in the viewer ("you are here" outline)
         self.stars = False        # Album mode: show the favorite star on tiles
         self.waiting = False      # True until it's known which items are in Recently Deleted
@@ -101,6 +101,10 @@ class GridModel(QAbstractListModel):
         if self.show == "icloud" and not (cloud and it.backed_up is not True):
             return False
         if self.show == "fav" and not it.extra.get("fav"):
+            return False
+        if self.show == "mp4" and not it.extra.get("mp4"):
+            return False
+        if self.show == "nomp4" and not (it.extra.get("mp4_candidate") and not it.extra.get("mp4")):
             return False
         if self.hide_live and it.extra.get("live"):
             return False
@@ -289,6 +293,12 @@ class TileDelegate(QStyledItemDelegate):
         elif it.extra.get("cloud"):
             # the original isn't on the phone (Optimize iPhone Storage): honest label
             self._tag(p, box, "iCLOUD ONLY", QColor("#0f2440"), QColor("#8cc0ff"))
+        elif it.extra.get("mp4"):
+            self._tag(p, box, "MP4 \u2713", QColor("#0e2b1d"), QColor("#8fe0b5"))
+        elif it.extra.get("mp4_working"):
+            self._tag(p, box, "MAKING MP4", QColor("#1f2a3a"), QColor("#8cc0ff"))
+        elif it.extra.get("mp4_waiting"):
+            self._tag(p, box, "MP4 WAITING", QColor("#2a2e35"), QColor("#c3c9d1"))
 
         # check circle
         cr = QRect(box.right() - 26, box.top() + 6, 20, 20)
@@ -843,6 +853,7 @@ class MainWindow(QMainWindow):
         self.retry_timer.setInterval(5000)
         self.retry_timer.timeout.connect(self._auto_retry)
         QTimer.singleShot(150, self.connect_device)
+        QTimer.singleShot(1500, lambda: self.mp4.check_waiting(self.backup_root))   # unfinished MP4 list?
 
     # -- layout -------------------------------------------------------------
     def _build_ui(self):
@@ -1123,6 +1134,12 @@ class MainWindow(QMainWindow):
         pl.addWidget(split, 1)
         v.addWidget(self.pages, 1)
 
+        # MP4 copies being made (or waiting from last time): shown in both modes
+        from .convert_ui import Mp4Panel
+        self.mp4 = Mp4Panel(self)
+        self.mp4.changed.connect(self._on_mp4_changed)
+        v.addWidget(self.mp4)
+
         # status bar
         sb = QFrame(objectName="statusbar")
         sh = QHBoxLayout(sb)
@@ -1220,6 +1237,7 @@ class MainWindow(QMainWindow):
                 it.extra.pop("as_jpeg", None)
             self.rebuild_grid()
             self.start_audit()
+            self.mp4.check_waiting(self.backup_root)
 
     def new_folder(self):
         ix = self.tree.currentIndex()
@@ -1834,6 +1852,7 @@ class MainWindow(QMainWindow):
         if self.dates_reader and self.dates_reader.isRunning():
             self.dates_reader.pause(playing or self.copying)
         self._video_playing = playing
+        self.mp4.hold_for_playback(playing or bool(self.album and self.album.playing))
 
     def on_thumb(self, path, data, duration=0):
         if duration:
@@ -2432,6 +2451,10 @@ class MainWindow(QMainWindow):
         box = QMessageBox(QMessageBox.Warning, "iPhone unplugged", msg, QMessageBox.Ok, self)
         box.open()
 
+    def _on_mp4_changed(self, mov, mp4):
+        if self.album is not None:
+            self.album.mp4_changed(mov, mp4)
+
     def switch_mode(self, mode):
         """iPhone mode (what's on the phone, backing up) or Album mode (the backup on this PC)."""
         if mode == "album":
@@ -2463,8 +2486,16 @@ class MainWindow(QMainWindow):
         notice = self._closing_notice()
         step = lambda text: (notice.label.setText(text), QApplication.processEvents())
 
+        if self.mp4.running:
+            r = QMessageBox.question(self, "Making MP4 copies",
+                                     "MP4 copies are still being made. Stop for now and quit?\n"
+                                     "(Finished MP4s are kept, and LPT Pro offers to continue next time.)")
+            if r != QMessageBox.Yes:
+                e.ignore()
+                return
         # 1. ask everything to stop at once, then wait for all of it together
         step("Stopping background work…")
+        self.mp4.shutdown()
         if self.album is not None:
             self.album.shutdown()
         if self.copying:
@@ -2669,4 +2700,11 @@ QScrollBar:vertical { background: #15171b; width: 12px; }
 QScrollBar::handle:vertical { background: #3a414d; border-radius: 5px; min-height: 40px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QSplitter::handle { background: #2a2e35; width: 1px; }
+#mp4bar { background: #1a2130; border-top: 1px solid #2c3a52; }
+#warnBox { background: #3a2a12; color: #f6c08a; border: 1px solid #6b4a1c; border-radius: 6px; padding: 8px 10px; }
+#sectionTitle { font-weight: 700; padding-top: 6px; }
+QRadioButton { background: transparent; spacing: 8px; }
+QRadioButton::indicator { width: 14px; height: 14px; border: 2px solid #6b7480; border-radius: 9px; background: #15171b; }
+QRadioButton::indicator:checked { background: #4C9AFF; border-color: #4C9AFF; }
+QRadioButton:disabled { color: #6b7380; }
 """

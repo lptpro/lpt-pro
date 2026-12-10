@@ -46,6 +46,8 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
 | `lptpro/heic.py` | HEIF container reader (rotation, colour profile, EXIF, embedded thumbnail); decoding through WIC on Windows, pillow-heif on Linux; HEIC → JPEG |
 | `lptpro/videothumbs.py` | video tiles for videos without an iPhone thumbnail: a seekable `QIODevice` over the phone + `QMediaPlayer` slots |
 | `lptpro/album.py` | Album mode: the backup folder as a browsable grid (FolderBackend + the same tiles and viewer), "Show in folder" |
+| `lptpro/convert.py` | MP4 copies: FFmpeg command line (encoder choice, HDR tone mapping, checks), the record in `<backup>/.lptpro/mp4.json` (done + waiting list), `ConvertWorker` |
+| `lptpro/convert_ui.py` | the "Make MP4 copies" window, the progress strip, "continue where it left off" |
 | `lptpro/drives.py` | what kind of drive a folder is on (SSD, hard drive, USB, network), for the pace of PC-to-PC copies |
 | `lptpro/importer.py` | "Add downloaded photos": a folder or zip files fed to the copy engine (ZipSource) |
 | `lptpro/preview.py` | viewer window: photo zoom/pan, video player (Qt Quick display, `video.qml`) |
@@ -77,6 +79,11 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
   drives, USB sticks, network drives and zip files stay at 2. Picking a free name and moving
   the file there happen together under one lock, so two files with the same name never
   overwrite each other. The iPhone is always one file at a time.
+- **MP4 copies** never touch the MOV. The waiting list in `mp4.json` is saved before the first
+  video and after each one (atomically), so a power cut loses at most the video in progress;
+  its unfinished file (`.lptpro-tmp/mp4/*.part`) is removed next time. FFmpeg runs at low
+  priority and is suspended while a video plays. A graphics-card encoder that fails on a video
+  falls back to the processor (libx264) for that video.
 - **Dates**: the phone's file date is when the item arrived on *this* phone (it can be a
   restore date). The grid and the folders use the date taken from inside the file.
 - **Smooth video on variable-refresh screens**: while playing, `video.qml` redraws on

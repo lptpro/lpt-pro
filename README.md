@@ -43,10 +43,15 @@ Free and open source, for Windows and Linux.</p>
 
 **Enjoy your backup**
 - **Album mode**: browse the whole backup on your PC, no iPhone needed. Pick a year and
-  month, open photos and play videos, right-click **Show in folder** to jump to the file.
+  month (newest or oldest first), open photos and play videos, right-click **Show in folder**
+  to jump to the file.
 - **Favorites**: press **F** (or click the ★), then **Export favorites…** copies just those
   into a separate folder, by date or all together, as JPEG if you like. Handy for a photo
   book or prints. Marking favorites copies nothing until you export.
+- **MP4 copies**: **Make MP4 copies…** gives your MOV videos an MP4 copy that plays on
+  practically any TV, computer or phone, full size or smaller (1080p). The MOV originals are
+  kept. Do all of them or just the ones you pick; pause, stop or close the app at any time
+  and it continues where it left off.
 
 ## What it never does
 

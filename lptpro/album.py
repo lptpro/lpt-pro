@@ -27,6 +27,7 @@ from .backup_index import hide_folder
 from .device import FolderBackend
 from .importer import scan_folder
 from .jobs import CaptureDateReader, ThumbLoader
+from . import convert as C
 from .media import mark_live_photos
 from .videothumbs import VideoThumbnailer
 
@@ -190,6 +191,9 @@ class _Scan(QThread):
     def run(self):
         items = scan_folder(self.root)
         mark_live_photos(items)
+        items = C.mark_mp4_status(self.root, items)      # which videos have an MP4 copy
+        for it in items:
+            it.extra["mp4_candidate"] = it.kind == "video" and it.ext in C.SOURCE_EXT and not C.is_live_clip(it)
         self.done.emit(items)
 
 
@@ -206,6 +210,7 @@ class AlbumView(QWidget):
         self.dates = None
         self.preview = None
         self.stale = True
+        self.playing = False
         # "-2": previews made before 0.23.1 could show a frame of the wrong video; start fresh
         self.cache_dir = os.path.join(data_dir, "album-previews-2")
         shutil.rmtree(os.path.join(data_dir, "album-previews"), ignore_errors=True)
@@ -240,6 +245,12 @@ class AlbumView(QWidget):
         self.export_btn.clicked.connect(self.export_favorites)
         self.export_btn.setEnabled(False)
         hh.addWidget(self.export_btn)
+        self.mp4_btn = QPushButton("Make MP4 copies\u2026")
+        self.mp4_btn.setToolTip("MP4 copies of your MOV videos, which play on practically any TV, computer "
+                                "or phone. The MOV originals are kept.")
+        self.mp4_btn.clicked.connect(lambda: self.make_mp4())
+        self.mp4_btn.setEnabled(False)
+        hh.addWidget(self.mp4_btn)
         v.addWidget(head)
 
         bar = QFrame(objectName="filterbar")
@@ -271,8 +282,16 @@ class AlbumView(QWidget):
         self.show_box = QComboBox()
         self.show_box.addItem("Everything", "all")
         self.show_box.addItem("Favorites", "fav")
+        self.show_box.addItem("Videos without MP4", "nomp4")
+        self.show_box.addItem("Videos with MP4", "mp4")
         self.show_box.currentIndexChanged.connect(self.on_filter)
         fh.addWidget(self.show_box)
+        fh.addSpacing(12)
+        self.oldest_first = QCheckBox("Oldest first")
+        self.oldest_first.setToolTip("Show the oldest photos and videos at the top (otherwise the newest)")
+        self.oldest_first.setChecked(self.window_.settings.value("album_oldest_first", False, type=bool))
+        self.oldest_first.toggled.connect(self._on_order)
+        fh.addWidget(self.oldest_first)
         fh.addSpacing(12)
         self.hide_live = QCheckBox("Hide Live Photo videos")
         self.hide_live.toggled.connect(self.on_filter)
@@ -333,10 +352,21 @@ class AlbumView(QWidget):
         self._scan.done.connect(self._on_scanned)
         self._scan.start()
 
+    def _sorted(self, items):
+        """By date taken: newest first, or oldest first when that's ticked."""
+        return sorted(items, key=lambda x: (x.date, x.name), reverse=not self.oldest_first.isChecked())
+
+    def _on_order(self, on):
+        self.window_.settings.setValue("album_oldest_first", on)
+        if self.model.items:
+            self.model.set_items(self._sorted(self.model.items))
+            self.on_filter()
+            self.grid.scrollToTop()
+
     def _on_scanned(self, items):
         if self.sender() is not getattr(self, "_scan", None):
             return
-        items.sort(key=lambda x: (x.date, x.name), reverse=True)
+        items = self._sorted(items)
         n_photo = sum(1 for i in items if i.kind == "photo")
         self.subtitle.setText(f"{len(items):,} items · {n_photo:,} photos · {len(items) - n_photo:,} videos"
                               f" · {self.root}")
@@ -349,6 +379,7 @@ class AlbumView(QWidget):
         self._fill_years(items)
         self.model.set_items(items)
         self._render_fav_count()
+        self._render_mp4_count()
         self.on_filter()
         if not items:
             self._message("No photos or videos in the backup folder yet.")
@@ -379,7 +410,7 @@ class AlbumView(QWidget):
     def _on_dates_done(self):
         if self.sender() is not self.dates or not self._changed:
             return
-        items = sorted(self.model.items, key=lambda x: (x.date, x.name), reverse=True)
+        items = self._sorted(self.model.items)
         self._fill_years(items)
         self.model.set_items(items)
         self.on_filter()
@@ -406,8 +437,10 @@ class AlbumView(QWidget):
         self.model.show = self.show_box.currentData() or "all"
         self.model.rebuild()
         if self.model.items and not self.model.rows:
-            self._message("No favorites yet. Press F (or click the \u2605 on a photo) to mark one."
-                          if self.model.show == "fav" else "Nothing matches this filter.")
+            self._message({"fav": "No favorites yet. Press F (or click the \u2605 on a photo) to mark one.",
+                           "nomp4": "Every video here has an MP4 copy \u2713",
+                           "mp4": "No MP4 copies yet. Press \u201cMake MP4 copies\u2026\u201d to make them."
+                           }.get(self.model.show, "Nothing matches this filter."))
         elif self.model.items:
             self.empty.hide()
             self.grid.show()
@@ -459,6 +492,14 @@ class AlbumView(QWidget):
             f"  ({len(targets):,} selected)" if len(targets) > 1 else "") + "\tF"
         m.addAction(label, lambda: self.toggle_favorite(targets))
         m.addAction("Show in folder", lambda: show_in_folder(self.local(it)))
+        if it.extra.get("mp4"):
+            m.addAction("Show the MP4 copy in folder",
+                        lambda: show_in_folder(os.path.join(self.root, it.extra["mp4"].lstrip("/"))))
+        vids = [i for i in targets if i.extra.get("mp4_candidate") and not i.extra.get("mp4")]
+        if vids:
+            m.addAction(f"Make MP4 cop{'y' if len(vids) == 1 else 'ies'}"
+                        + (f"  ({len(vids):,} selected)" if len(targets) > 1 else "") + "\u2026",
+                        lambda: self.make_mp4(vids))
         m.exec(self.grid.viewport().mapToGlobal(pos))
 
     def _targets(self, it=None):
@@ -531,6 +572,64 @@ class AlbumView(QWidget):
         if d.exec() == QDialog.Accepted:
             self.window_.start_export(self.device, favs, d.dest, d.by_date.isChecked(), d.jpeg.isChecked())
 
+    # -- MP4 copies -----------------------------------------------------------------
+    def _render_mp4_count(self):
+        todo = sum(1 for i in self.model.items if i.extra.get("mp4_candidate") and not i.extra.get("mp4"))
+        have = sum(1 for i in self.model.items if i.extra.get("mp4"))
+        self.show_box.setItemText(self.show_box.findData("nomp4"), f"Videos without MP4 ({todo:,})")
+        self.show_box.setItemText(self.show_box.findData("mp4"), f"Videos with MP4 ({have:,})")
+        self.mp4_btn.setEnabled(todo > 0)
+
+    def make_mp4(self, chosen=None):
+        """Ask which videos and which size, then put them on the list."""
+        from .convert_ui import Mp4Dialog
+        panel = self.window_.mp4
+        if not panel.find_tools():
+            return
+        def todo(i):
+            return i.extra.get("mp4_candidate") and not i.extra.get("mp4") and not i.extra.get("mp4_waiting")
+        everything = [i for i in self.model.items if todo(i)]
+        if chosen is None:
+            chosen = [i for i in self._targets() if i.kind == "video"] if self.model.selected else []
+        live = sum(1 for i in (chosen or self.model.items) if i.kind == "video" and i.ext in C.SOURCE_EXT
+                   and C.is_live_clip(i))
+        chosen = [i for i in chosen if todo(i)]
+        try:
+            free = shutil.disk_usage(self.root).free
+        except OSError:
+            free = None
+        d = Mp4Dialog(self.window_, everything, chosen, panel.tools, live, free)
+        if d.exec() != QDialog.Accepted:
+            return
+        for it in d.items:
+            it.extra["mp4_waiting"] = True
+        self.model.refresh_all()
+        log.info("MP4: %d videos added (%s)", len(d.items), d.quality)
+        panel.add(self.root, [i.path for i in d.items], d.quality)
+
+    def mp4_changed(self, mov, mp4):
+        """From the converter: "" = waiting, "*" = being made, "-" = off the list / failed,
+        else the MP4 that was made."""
+        it = self.model.by_path.get(mov)
+        if it is None or self.root is None:
+            return
+        if mp4 == "":
+            it.extra["mp4_waiting"] = True
+        elif mp4 == "*":
+            it.extra["mp4_working"] = True
+        elif mp4 == "-":
+            it.extra.pop("mp4_waiting", None)
+            it.extra.pop("mp4_working", None)
+        else:
+            it.extra.pop("mp4_waiting", None)
+            it.extra.pop("mp4_working", None)
+            it.extra["mp4"] = mp4
+        self._render_mp4_count()
+        if self.model.show in ("mp4", "nomp4"):
+            self.on_filter()
+        else:
+            self.model.refresh_path(mov)
+
     def open_item(self, it):
         from .preview import PreviewWindow
         if self.preview is None:
@@ -553,6 +652,8 @@ class AlbumView(QWidget):
         follow_viewer(self.model, self.grid, it)
 
     def _preview_busy(self, busy):
+        self.playing = busy
+        self.window_.mp4.hold_for_playback(busy or getattr(self.window_, "_video_playing", False))
         if self.thumbs:
             self.thumbs.pause_prefetch(busy)
         if self.vthumbs:

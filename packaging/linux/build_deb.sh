@@ -32,7 +32,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: LPT Pro contributors <noreply@github.com>
 Installed-Size: $SIZE
-Depends: usbmuxd, libc6 (>= 2.35), libgl1, libegl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libdbus-1-3
+Depends: usbmuxd, ffmpeg, libc6 (>= 2.35), libgl1, libegl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libdbus-1-3
 Section: graphics
 Priority: optional
 Homepage: https://github.com/lptpro/lpt-pro
