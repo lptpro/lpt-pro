@@ -78,8 +78,23 @@ def find_tools() -> tuple[str, str] | None:
     return (f, p) if f and p else None
 
 
+def child_env() -> dict | None:
+    """Surroundings for a program LPT Pro starts. The packaged Linux version points the library
+    search at its own bundled libraries; the system's FFmpeg needs the system's instead."""
+    if not getattr(sys, "frozen", False) or sys.platform == "win32":
+        return None
+    env = dict(os.environ)
+    for var in ("LD_LIBRARY_PATH", "LD_PRELOAD"):
+        orig = env.pop(var + "_ORIG", None)
+        if orig is not None:
+            env[var] = orig
+        else:
+            env.pop(var, None)
+    return env
+
+
 def _popen_kwargs() -> dict:
-    kw = {"stdin": subprocess.DEVNULL}
+    kw = {"stdin": subprocess.DEVNULL, "env": child_env()}
     if sys.platform == "win32":
         # no console window; below normal priority so the PC (and video playback) stays smooth
         kw["creationflags"] = 0x08000000 | 0x00004000

@@ -46,7 +46,7 @@ def show_in_folder(path: str) -> None:
             r = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
                                 "--object-path", "/org/freedesktop/FileManager1",
                                 "--method", "org.freedesktop.FileManager1.ShowItems", f"['{uri}']", ""],
-                               capture_output=True, timeout=5)
+                               capture_output=True, timeout=5, env=C.child_env())
             if r.returncode == 0:
                 return
     except Exception:
@@ -350,6 +350,10 @@ class AlbumView(QWidget):
         self.title.setText("Album")
         self.subtitle.setText(f"Looking through {root}…")
         self._message("Looking through your backup folder…")
+        old = getattr(self, "_scan", None)
+        if old is not None and old.isRunning():
+            # still looking from the last time: let it finish on its own (its result is ignored)
+            self._old_scans = [x for x in getattr(self, "_old_scans", []) if x.isRunning()] + [old]
         self._scan = _Scan(root)
         self._scan.done.connect(self._on_scanned)
         self._scan.start()
@@ -392,7 +396,13 @@ class AlbumView(QWidget):
         self.thumbs = ThumbLoader(self.device, self.cache_dir)
         self.thumbs.ready.connect(self.on_thumb)
         self.thumbs.needs_decode.connect(self._on_needs_decode)
-        self.vthumbs = VideoThumbnailer(self.device, self.thumbs._cache_path, self)
+        tools = C.find_tools()
+        if tools:
+            # the files are on this PC: the FFmpeg tool makes the video tiles, in its own process
+            from .ffthumbs import FfmpegThumbs
+            self.vthumbs = FfmpegThumbs(tools[0], self.local, self.thumbs._cache_path, self)
+        else:
+            self.vthumbs = VideoThumbnailer(self.device, self.thumbs._cache_path, self)
         self.vthumbs.ready.connect(self.on_thumb)
         self.thumbs.start()
         self.thumbs.prefetch(items)
@@ -776,6 +786,9 @@ class AlbumView(QWidget):
         if self.dates and self.dates.isRunning():
             self.dates.cancel()
             self.dates.wait(3000)
+        # a thread that hasn't finished yet must not be thrown away (that ends the program)
+        self._old_workers = [w for w in getattr(self, "_old_workers", []) + [self.thumbs, self.dates]
+                             if w is not None and w.isRunning()]
         self.thumbs = self.vthumbs = self.dates = None
 
     def shutdown(self):

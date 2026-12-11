@@ -55,6 +55,15 @@ def main():
                   logging.StreamHandler()],
     )
     logging.getLogger("transfer").info("starting %s", __version__)
+    # if the program ever crashes outright, leave a note of where (for a bug report)
+    try:
+        import faulthandler
+        crash = open(os.path.join(data, "crash.log"), "a", encoding="utf-8")
+        crash.write(f"--- {__version__} started\n")
+        crash.flush()
+        faulthandler.enable(crash, all_threads=True)
+    except Exception:
+        pass
     _log_video_engine()
     _apply_gpu_choice()   # before any window or video creates a graphics device
     logging.getLogger("transfer").info(
@@ -112,11 +121,9 @@ def _apply_gpu_choice():
 
 def _apply_video_engine():
     """Windows: "ffmpeg" (Qt's FFmpeg, default) or "windows" (Media Foundation). Must be set
-    before Qt's multimedia starts."""
-    if sys.platform != "win32":
-        return
+    before Qt's multimedia starts. All systems: decode on the processor by default."""
     st = settings()
-    if st.value("video_engine", "ffmpeg") == "windows":
+    if sys.platform == "win32" and st.value("video_engine", "ffmpeg") == "windows":
         os.environ["QT_MEDIA_BACKEND"] = "windows"
     # Decode video on the processor (multi-threaded FFmpeg) by default.
     # Handing hardware-decoded frames from the decoder to the drawing side is a weak spot in

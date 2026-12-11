@@ -39,6 +39,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.25.6" date="2026-12-11">
+      <description><p>Fixes Album mode closing on Linux and adds video tiles there.</p></description>
+    </release>
     <release version="0.25.5" date="2026-12-11">
       <description><p>No black flash when stepping through photos and videos.</p></description>
     </release>

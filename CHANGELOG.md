@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.25.6
+- Linux: Album mode could close the program after a few seconds, and MOV videos had no tiles.
+  - Videos are now decoded on the processor on Linux too (as on Windows), the stable route
+    with every graphics driver.
+  - Album mode makes video tiles with the FFmpeg tool, in its own process: quick, and a
+    problem with one video can't close LPT Pro.
+  - The system's FFmpeg is now started with the system's own libraries (the packaged Linux
+    version pointed it at LPT Pro's bundled ones).
+- Pressing Refresh while the album was still loading could close the program. Fixed.
+- If LPT Pro ever closes unexpectedly, it leaves a note in crash.log (next to lptpro.log) for
+  a bug report.
+
 ## 0.25.5
 - No more black flash when stepping to the next photo or video in the viewer: the picture you're
   looking at stays until the next one is ready ("Loading…" appears only if that takes a moment).

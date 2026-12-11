@@ -47,6 +47,7 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
 | `lptpro/videothumbs.py` | video tiles for videos without an iPhone thumbnail: a seekable `QIODevice` over the phone + `QMediaPlayer` slots |
 | `lptpro/album.py` | Album mode: the backup folder as a browsable grid (FolderBackend + the same tiles and viewer), "Show in folder" |
 | `lptpro/convert.py` | MP4 copies: FFmpeg command line (encoder choice, HDR tone mapping, checks), the record in `<backup>/.lptpro/mp4.json` (done + waiting list), `ConvertWorker` |
+| `lptpro/ffthumbs.py` | Album mode video tiles made by the FFmpeg command line (own process; used whenever FFmpeg is there) |
 | `lptpro/convert_ui.py` | the "Make MP4 copies" window, the progress strip, "continue where it left off" |
 | `lptpro/drives.py` | what kind of drive a folder is on (SSD, hard drive, USB, network), for the pace of PC-to-PC copies |
 | `lptpro/importer.py` | "Add downloaded photos": a folder or zip files fed to the copy engine (ZipSource) |
@@ -79,6 +80,11 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
   drives, USB sticks, network drives and zip files stay at 2. Picking a free name and moving
   the file there happen together under one lock, so two files with the same name never
   overwrite each other. The iPhone is always one file at a time.
+- **Programs started from the packaged Linux app** inherit its `LD_LIBRARY_PATH` (pointing at the
+  bundled Qt / FFmpeg libraries). Start them with `convert.child_env()`, which restores the
+  system's.
+- **Never drop the last reference to a running QThread** (e.g. a scan when Refresh is pressed
+  again): Qt ends the whole program. Keep it in a list until it finishes.
 - **MP4 copies** never touch the MOV. The waiting list in `mp4.json` is saved before the first
   video and after each one (atomically), so a power cut loses at most the video in progress;
   its unfinished file (`.lptpro-tmp/mp4/*.part`) is removed next time. FFmpeg runs at low
