@@ -39,6 +39,12 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.25.5" date="2026-12-11">
+      <description><p>No black flash when stepping through photos and videos.</p></description>
+    </release>
+    <release version="0.25.4" date="2026-12-11">
+      <description><p>Zoom into a video while it plays, and drag to look around.</p></description>
+    </release>
     <release version="0.25.3" date="2026-12-11">
       <description><p>Album mode stays on what you're looking at when you change a filter.</p></description>
     </release>

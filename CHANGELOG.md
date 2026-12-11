@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.5
+- No more black flash when stepping to the next photo or video in the viewer: the picture you're
+  looking at stays until the next one is ready ("Loading…" appears only if that takes a moment).
+
+## 0.25.4
+- Zoom into a video while it plays: the mouse wheel zooms around the cursor (up to 800 %),
+  drag to move around when zoomed in, right-click (or double-click, or the 0 key) shows the
+  whole picture again. Each video starts showing the whole picture.
+
 ## 0.25.3
 - Album mode stays on what you're looking at when you change a filter, "Oldest first", "Hide
   Live Photo videos" or the tile size: the photo or video you last opened (if it's on screen),

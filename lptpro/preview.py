@@ -409,6 +409,8 @@ class PreviewWindow(QWidget):
         self.loader: PreviewLoader | None = None
         self._old_loaders: list[PreviewLoader] = []
         self._token = 0
+        self._shown_token = None       # the item whose picture (or message) is on screen
+        self._frame_wait = None        # a video waiting for its first picture
         self._before_full = Qt.WindowNoState
         self.setWindowTitle("Preview")
         self.resize(1200, 820)
@@ -545,9 +547,21 @@ class PreviewWindow(QWidget):
         self._keys = {Qt.Key_Left: lambda: self.step(-1), Qt.Key_Right: lambda: self.step(1),
                       Qt.Key_Space: self.toggle_play, Qt.Key_Escape: self._escape,
                       Qt.Key_F: self._favorite, Qt.Key_Tab: self.toggle_full,
-                      Qt.Key_0: lambda: self.image_view.fit()}
+                      Qt.Key_0: self._fit_all}
         for key, fn in self._keys.items():
             QShortcut(QKeySequence(key), self, activated=fn)
+
+    def _fit_all(self):
+        """0 key: the whole photo / the whole video picture again."""
+        if self.stack.currentIndex() == 2:
+            self.reset_video_zoom()
+        else:
+            self.image_view.fit()
+
+    def reset_video_zoom(self, quiet=False):
+        if self.video_view is not None and self.video_view.rootObject() is not None:
+            from PySide6.QtCore import QMetaObject, Q_ARG
+            QMetaObject.invokeMethod(self.video_view.rootObject(), "reset", Q_ARG("QVariant", quiet))
 
     def _make_quick_output(self):
         """Video drawn by Qt Quick on its own render thread (smoother than a widget)."""
@@ -633,7 +647,9 @@ class PreviewWindow(QWidget):
         fav = ""
         if self.on_favorite is not None:
             fav = "  ·  \u2605 Favorite" if it.extra.get("fav") else "  ·  F = favorite"
-        self.info_label.setText(f"{it.date:%A, %B %d, %Y  %H:%M}{size} · {where}{fav}")
+        zoom = ("  ·  scroll to zoom, right-click: whole picture"
+                if it.kind == "video" and getattr(self, "video_display", "") == "quick" else "")
+        self.info_label.setText(f"{it.date:%A, %B %d, %Y  %H:%M}{size} · {where}{fav}{zoom}")
 
     def _favorite(self):
         if self.on_favorite is not None and self.item is not None:
@@ -731,7 +747,17 @@ class PreviewWindow(QWidget):
         parts = ", ".join(f"{k} refreshes {100 * v / total:.0f}%" for k, v in sorted(c.items()))
         return f" | screen {hz:.0f} Hz, new frame drawn every: {parts}; {skipped} frames never drawn"
 
+    def _video_ready(self, token):
+        if token != self._token:
+            return
+        self._frame_wait = None
+        self._shown_token = token
+        if self.stack.currentIndex() != 2:
+            self.stack.setCurrentIndex(2)
+
     def _on_frame(self, frame):
+        if self._frame_wait is not None and self._frame_wait == self._token and frame.isValid():
+            self._video_ready(self._token)
         st = getattr(self, "_st", None)
         if not st or st["reports"] >= 3 or not self.player or \
                 self.player.playbackState() != QMediaPlayer.PlayingState:
@@ -784,7 +810,15 @@ class PreviewWindow(QWidget):
         if it.kind == "video" and self.player is None and not preview_only:
             self._show_message("Video playback isn’t installed. Use “Open in another app”.")
             return
-        self._show_message("Getting it from the iPhone…" if not local else "Loading…")
+        # Keep the picture you're looking at until the next one is ready: "Loading…" only
+        # appears if that takes a noticeable moment (no black flash when stepping through).
+        text = "Getting it from the iPhone…" if not local else "Loading…"
+        if (self.stack.currentIndex() == 0 and not self.image_view._pm.isNull()) or self.stack.currentIndex() == 2:
+            token = self._token
+            QTimer.singleShot(350, lambda: token == self._token and self._waiting_for(token) and
+                              self._show_message(text))
+        else:
+            self._show_message(text)
         self.loader = PreviewLoader(self.device, it, local, self.cache_dir, self._token)
         self.loader.image.connect(self._on_image)
         self.loader.video.connect(self._on_video)
@@ -825,19 +859,31 @@ class PreviewWindow(QWidget):
 
     def _on_failed(self, token, msg):
         if token == self._token:
+            self._shown_token = token
             self._show_message(msg)
+
+    def _waiting_for(self, token) -> bool:
+        """Still nothing new on screen for this item?"""
+        return self._shown_token != token
 
     def _on_image(self, token, q):
         if token != self._token:
             return
+        self._shown_token = token
         self.image_view.set_image(q)
         self.stack.setCurrentIndex(0)
 
     def _on_video(self, token, path):
         if token != self._token or not self.player:
             return
-        self.stack.setCurrentIndex(2)
+        if self.stack.currentIndex() == 0 and not self.image_view._pm.isNull():
+            # a photo is showing: keep it until the video's first picture arrives (or briefly)
+            self._frame_wait = token
+            QTimer.singleShot(500, lambda: self._video_ready(token))
+        else:
+            self._video_ready(token)
         self._stats_start()
+        self.reset_video_zoom(quiet=True)          # each video starts showing the whole picture
         self.player.setSource(QUrl.fromLocalFile(path))
         self.player.play()
 
