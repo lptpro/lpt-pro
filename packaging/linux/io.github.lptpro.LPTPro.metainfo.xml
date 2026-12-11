@@ -39,6 +39,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.25.2" date="2026-12-11">
+      <description><p>Album mode keeps your place when it updates.</p></description>
+    </release>
     <release version="0.25.1" date="2026-12-10">
       <description><p>Album mode can show the oldest photos and videos first.</p></description>
     </release>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.2
+- Album mode keeps your place: Refresh, dates found a moment after opening, MP4 copies being
+  made, and starring in the Favorites view no longer send the album back to the top.
+
 ## 0.25.1
 - Album mode: "Oldest first" shows the oldest photos and videos at the top (newest first stays
   the default). LPT Pro remembers the choice.

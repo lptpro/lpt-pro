@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import sys
 
-from PySide6.QtCore import QStandardPaths, QThread, QUrl, Qt, Signal
+from PySide6.QtCore import QPoint, QStandardPaths, QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QSlider,
@@ -341,6 +341,8 @@ class AlbumView(QWidget):
         if not force and not self.stale and root == self.root:
             self._resume()
             return
+        # looking again at the same folder (Refresh): come back to the same place afterwards
+        self._return_to = self._anchor() if root == self.root and self.model.rows else None
         self._stop_workers()
         self.root, self.stale = root, False
         self.device = FolderBackend(root)
@@ -381,6 +383,9 @@ class AlbumView(QWidget):
         self._render_fav_count()
         self._render_mp4_count()
         self.on_filter()
+        anchor, self._return_to = getattr(self, "_return_to", None), None
+        if anchor:
+            QTimer.singleShot(0, lambda: self._restore(anchor))
         if not items:
             self._message("No photos or videos in the backup folder yet.")
             return
@@ -411,9 +416,11 @@ class AlbumView(QWidget):
         if self.sender() is not self.dates or not self._changed:
             return
         items = self._sorted(self.model.items)
-        self._fill_years(items)
-        self.model.set_items(items)
-        self.on_filter()
+        def apply():
+            self._fill_years(items)
+            self.model.set_items(items)
+            self.on_filter()
+        self._keep_place(apply)      # dates found later may re-order: stay where you are
 
     def _fill_years(self, items):
         years = sorted({i.date.year for i in items}, reverse=True)
@@ -444,6 +451,55 @@ class AlbumView(QWidget):
         elif self.model.items:
             self.empty.hide()
             self.grid.show()
+
+    # -- keeping your place when the grid is rebuilt ------------------------------------------
+    def _anchor(self):
+        """The tiles you can see, and where each is on screen. Several, because one of them may
+        move (its date taken is found a moment later): the place is where most of them agree."""
+        if not self.grid.isVisible():
+            return None
+        vp = self.grid.viewport()
+        seen, out = set(), []
+        for y in range(2, vp.height(), 16):
+            for x in range(24, vp.width(), 48):
+                ix = self.grid.indexAt(QPoint(x, y))
+                if ix.isValid() and ix.row() not in seen:
+                    seen.add(ix.row())
+                    entry = self.model.rows[ix.row()]
+                    if entry[0] == "i":
+                        out.append((entry[1].path, entry[1].date, self.grid.visualRect(ix).top()))
+        return out or None
+
+    def _restore(self, anchor):
+        """Scroll so the tiles you were looking at are where they were (if they're gone, the
+        nearest by date comes to the top)."""
+        if not anchor or not self.model.rows:
+            return
+        self.grid.doItemsLayout()
+        votes = {}
+        for path, _, top in anchor:
+            row = self.model.row_of.get(path)
+            if row is not None:
+                v = self.grid.rectForIndex(self.model.index(row)).top() - top
+                votes[v] = votes.get(v, 0) + 1
+        if votes:
+            value = max(votes.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+        else:
+            _, when, _ = anchor[0]
+            older_first = self.oldest_first.isChecked()
+            row = len(self.model.rows) - 1
+            for r, entry in enumerate(self.model.rows):
+                if entry[0] == "i" and ((entry[1].date >= when) if older_first else (entry[1].date <= when)):
+                    row = r
+                    break
+            value = self.grid.rectForIndex(self.model.index(row)).top()
+        self.grid.verticalScrollBar().setValue(value)
+
+    def _keep_place(self, change):
+        anchor = self._anchor()
+        change()
+        if anchor:
+            self._restore(anchor)
 
     def _message(self, text):
         self.empty.setText(text)
@@ -528,7 +584,7 @@ class AlbumView(QWidget):
         self.favorites.save()
         self._render_fav_count()
         if self.model.show == "fav":
-            self.on_filter()
+            self._keep_place(self.on_filter)
         else:
             self.model.refresh_all()
 
@@ -625,8 +681,9 @@ class AlbumView(QWidget):
             it.extra.pop("mp4_working", None)
             it.extra["mp4"] = mp4
         self._render_mp4_count()
-        if self.model.show in ("mp4", "nomp4"):
-            self.on_filter()
+        # the grid only changes when this video joins or leaves the list being shown
+        if self.model.show in ("mp4", "nomp4") and (self.model.visible(it) != (mov in self.model.row_of)):
+            self._keep_place(self.on_filter)
         else:
             self.model.refresh_path(mov)
 
