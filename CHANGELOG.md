@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.3
+- Album mode stays on what you're looking at when you change a filter, "Oldest first", "Hide
+  Live Photo videos" or the tile size: the photo or video you last opened (if it's on screen),
+  else the one in the middle, stays where it was. A hidden Live Photo video gives way to its
+  photo; a tile that's filtered out, to the nearest by date.
+
 ## 0.25.2
 - Album mode keeps your place: Refresh, dates found a moment after opening, MP4 copies being
   made, and starring in the Favorites view no longer send the album back to the top.
