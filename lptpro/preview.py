@@ -255,12 +255,25 @@ class ImageView(QWidget):
         self._badge_until = 0.0
         self._badge_timer = QTimer(self, singleShot=True, interval=1300)
         self._badge_timer.timeout.connect(self.update)
+        self._live = False
 
     # -- public ---------------------------------------------------------------
     def set_image(self, q: QImage | None):
+        self._live = False
         self._pm = QPixmap.fromImage(q) if q is not None else QPixmap()
         self._fit_cache = QPixmap()
         self.fit()
+
+    def set_frame(self, q: QImage):
+        """A video frame (the viewer drawing videos itself): keep the zoom while it plays."""
+        pm = QPixmap.fromImage(q)
+        new_size = pm.size() != self._pm.size()
+        self._live = True
+        self._pm = pm
+        if new_size:
+            self.fit()
+        else:
+            self.update()
 
     def fit(self):
         self._fitted = True
@@ -323,6 +336,10 @@ class ImageView(QWidget):
         self._zoom_to(self._scale * (1.25 ** steps), p.x(), p.y())
 
     def mousePressEvent(self, e):
+        if e.button() == Qt.RightButton and not self._fitted:
+            self.fit()                       # right-click: the whole picture again
+            self._show_badge()
+            return
         if e.button() == Qt.LeftButton and not self._fitted:
             self._drag = (e.position(), self._ox, self._oy)
             self.setCursor(Qt.ClosedHandCursor)
@@ -367,7 +384,10 @@ class ImageView(QWidget):
         if self._pm.isNull():
             return
         target = QRectF(self._ox, self._oy, self._pm.width() * self._scale, self._pm.height() * self._scale)
-        if self._fitted:
+        if self._fitted and self._live:
+            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            p.drawPixmap(target, self._pm, QRectF(self._pm.rect()))
+        elif self._fitted:
             # sharp, pre-scaled copy for the normal "fit" view
             dpr = self.devicePixelRatioF()
             want = QSize(round(target.width() * dpr), round(target.height() * dpr))
@@ -558,7 +578,19 @@ class PreviewWindow(QWidget):
         else:
             self.image_view.fit()
 
+    def _draw_frame(self, frame):
+        if self.frame_view is not None and frame.isValid():
+            img = frame.toImage()
+            if not img.isNull():
+                self.frame_view.set_frame(img)
+
     def reset_video_zoom(self, quiet=False):
+        if getattr(self, "frame_view", None) is not None:
+            if quiet:
+                self.frame_view._pm = QPixmap()       # the next video starts fitted
+            else:
+                self.frame_view.fit()
+            return
         if self.video_view is not None and self.video_view.rootObject() is not None:
             from PySide6.QtCore import QMetaObject, Q_ARG
             QMetaObject.invokeMethod(self.video_view.rootObject(), "reset", Q_ARG("QVariant", quiet))
@@ -600,6 +632,17 @@ class PreviewWindow(QWidget):
             self.video_view.rootObject().setProperty("steady", False)
         self.video_view, self._pres = None, None
         output = sink = None
+        self.frame_view = None
+        if mode in ("quick", "widget"):
+            from .display_check import gpu_display_ok
+            if not gpu_display_ok(self.settings):
+                mode = "frames"          # OpenGL can't start here: draw the video ourselves
+        if mode == "frames":
+            from PySide6.QtMultimedia import QVideoSink
+            self.frame_view = ImageView()
+            sink = QVideoSink(self.frame_view)
+            sink.videoFrameChanged.connect(self._draw_frame, Qt.QueuedConnection)
+            widget, output = self.frame_view, sink
         if mode == "quick":
             try:
                 output, sink = self._make_quick_output()
@@ -607,7 +650,7 @@ class PreviewWindow(QWidget):
             except Exception:
                 log.exception("Qt Quick video display unavailable; using the standard one")
                 mode = "widget"
-        if output is None:
+        if output is None and mode != "frames":
             self.video_widget = QVideoWidget()
             widget, output, sink = self.video_widget, self.video_widget, self.video_widget.videoSink()
         self.video_display = mode
@@ -648,7 +691,7 @@ class PreviewWindow(QWidget):
         if self.on_favorite is not None:
             fav = "  ·  \u2605 Favorite" if it.extra.get("fav") else "  ·  F = favorite"
         zoom = ("  ·  scroll to zoom, right-click: whole picture"
-                if it.kind == "video" and getattr(self, "video_display", "") == "quick" else "")
+                if it.kind == "video" and getattr(self, "video_display", "") in ("quick", "frames") else "")
         self.info_label.setText(f"{it.date:%A, %B %d, %Y  %H:%M}{size} · {where}{fav}{zoom}")
 
     def _favorite(self):

@@ -200,6 +200,8 @@ class _Scan(QThread):
 class AlbumView(QWidget):
     """The backup folder as a browsable album."""
 
+    MAX_TILES_IN_MEMORY = 600
+
     def __init__(self, window, model_cls, view_cls, delegate_cls, data_dir):
         super().__init__()
         self.window_ = window
@@ -211,6 +213,8 @@ class AlbumView(QWidget):
         self.preview = None
         self.stale = True
         self.playing = False
+        import collections
+        self._tile_order = collections.OrderedDict()
         # "-2": previews made before 0.23.1 could show a frame of the wrong video; start fresh
         self.cache_dir = os.path.join(data_dir, "album-previews-2")
         shutil.rmtree(os.path.join(data_dir, "album-previews"), ignore_errors=True)
@@ -377,6 +381,7 @@ class AlbumView(QWidget):
                               f" · {self.root}")
         self.model.thumbs.clear()
         self.model.requested.clear()
+        self._tile_order.clear()
         self.favorites = Favorites(self.root)
         for it in items:
             if it.path in self.favorites.items:
@@ -569,6 +574,15 @@ class AlbumView(QWidget):
         if data:
             pm.loadFromData(data, "JPG")
         self.model.thumbs[path] = pm
+        # keep only the most recent tiles in memory (a big album has tens of thousands); one
+        # that's needed again is read back from the preview folder on the disk in a moment
+        order = self._tile_order
+        order[path] = None
+        order.move_to_end(path)
+        while len(order) > self.MAX_TILES_IN_MEMORY:
+            old, _ = order.popitem(last=False)
+            self.model.thumbs.pop(old, None)
+            self.model.requested.discard(old)
         self.model.refresh_path(path)
 
     def local(self, it) -> str:

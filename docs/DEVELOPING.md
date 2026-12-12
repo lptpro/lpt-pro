@@ -47,6 +47,7 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
 | `lptpro/videothumbs.py` | video tiles for videos without an iPhone thumbnail: a seekable `QIODevice` over the phone + `QMediaPlayer` slots |
 | `lptpro/album.py` | Album mode: the backup folder as a browsable grid (FolderBackend + the same tiles and viewer), "Show in folder" |
 | `lptpro/convert.py` | MP4 copies: FFmpeg command line (encoder choice, HDR tone mapping, checks), the record in `<backup>/.lptpro/mp4.json` (done + waiting list), `ConvertWorker` |
+| `lptpro/display_check.py` | whether the graphics-card (OpenGL) video display works, tried once in a separate process |
 | `lptpro/ffthumbs.py` | Album mode video tiles made by the FFmpeg command line (own process; used whenever FFmpeg is there) |
 | `lptpro/convert_ui.py` | the "Make MP4 copies" window, the progress strip, "continue where it left off" |
 | `lptpro/drives.py` | what kind of drive a folder is on (SSD, hard drive, USB, network), for the pace of PC-to-PC copies |
@@ -83,6 +84,10 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
 - **Programs started from the packaged Linux app** inherit its `LD_LIBRARY_PATH` (pointing at the
   bundled Qt / FFmpeg libraries). Start them with `convert.child_env()`, which restores the
   system's.
+- **OpenGL that can't start** (Linux, "Could not initialize GLX") makes Qt end the program, not
+  raise an error. `display_check.gpu_display_ok()` tries the Qt Quick video display once per
+  version in a separate process (`--display-check`); if that fails, the viewer uses the
+  "frames" display (QVideoSink frames painted by `ImageView`).
 - **Never drop the last reference to a running QThread** (e.g. a scan when Refresh is pressed
   again): Qt ends the whole program. Keep it in a list until it finishes.
 - **MP4 copies** never touch the MOV. The waiting list in `mp4.json` is saved before the first

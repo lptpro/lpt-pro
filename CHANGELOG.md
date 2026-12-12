@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.25.8
+- Album mode with a big backup used more and more memory while you browsed (over 1 GB after a few
+  minutes with 38,000 items). It now keeps only the most recent 600 tiles in memory; others
+  come back from the preview folder on the disk when you scroll to them. Video tiles made in the
+  background are saved for later instead of all being loaded at once.
+- Windows: crash.log is no longer written. On Windows it also recorded harmless messages
+  that Windows handles itself, which looked like crashes but weren't.
+
+## 0.25.7
+- Linux: opening a photo or video could close LPT Pro on PCs where the graphics card's OpenGL
+  can't start ("Could not initialize GLX"). LPT Pro now tries the graphics-card video display
+  once in a separate, short-lived copy of itself; if that fails, the viewer draws videos itself.
+  Zoom, drag and right-click work there too.
+- Right-click on a zoomed photo shows the whole photo again (as for videos).
+
 ## 0.25.6
 - Linux: Album mode could close the program after a few seconds, and MOV videos had no tiles.
   - Videos are now decoded on the processor on Linux too (as on Windows), the stable route

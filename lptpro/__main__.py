@@ -20,7 +20,11 @@ def main():
     ap = argparse.ArgumentParser(description=f"{APP_LONG_NAME} {__version__}")
     ap.add_argument("--demo", metavar="FOLDER", help="use a local folder as a pretend iPhone")
     ap.add_argument("--check", action="store_true", help="test the iPhone connection in the console, no window")
+    ap.add_argument("--display-check", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
+    if args.display_check:
+        from .display_check import run_check
+        return run_check()
 
     if args.check:
         return check(args.demo)
@@ -55,15 +59,17 @@ def main():
                   logging.StreamHandler()],
     )
     logging.getLogger("transfer").info("starting %s", __version__)
-    # if the program ever crashes outright, leave a note of where (for a bug report)
-    try:
-        import faulthandler
-        crash = open(os.path.join(data, "crash.log"), "a", encoding="utf-8")
-        crash.write(f"--- {__version__} started\n")
-        crash.flush()
-        faulthandler.enable(crash, all_threads=True)
-    except Exception:
-        pass
+    # if the program ever crashes outright, leave a note of where (for a bug report). Not on
+    # Windows: there it also writes down harmless messages Windows handles itself.
+    if sys.platform != "win32":
+        try:
+            import faulthandler
+            crash = open(os.path.join(data, "crash.log"), "a", encoding="utf-8")
+            crash.write(f"--- {__version__} started\n")
+            crash.flush()
+            faulthandler.enable(crash, all_threads=True)
+        except Exception:
+            pass
     _log_video_engine()
     _apply_gpu_choice()   # before any window or video creates a graphics device
     logging.getLogger("transfer").info(
@@ -237,4 +243,4 @@ def check(demo=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

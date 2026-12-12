@@ -146,7 +146,8 @@ class FfmpegThumbs(QObject):
                 n, total = len(self._pf_done), len(self._pf_all)
             else:
                 n = total = None
-        self.ready.emit(item.path, data, duration)
+        if wanted:          # on screen: show it (background ones are only saved for later)
+            self.ready.emit(item.path, data, duration)
         if n is not None and (n % 5 == 0 or n == total):
             self.prefetch_progress.emit(n, total)
 

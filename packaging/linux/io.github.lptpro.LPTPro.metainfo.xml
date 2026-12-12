@@ -39,6 +39,12 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.25.8" date="2026-12-12">
+      <description><p>Album mode uses far less memory with big backups.</p></description>
+    </release>
+    <release version="0.25.7" date="2026-12-12">
+      <description><p>Fixes the viewer closing LPT Pro on Linux PCs where OpenGL can't start.</p></description>
+    </release>
     <release version="0.25.6" date="2026-12-11">
       <description><p>Fixes Album mode closing on Linux and adds video tiles there.</p></description>
     </release>
