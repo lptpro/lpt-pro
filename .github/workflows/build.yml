@@ -23,7 +23,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller pip-licenses
+          pip install -r requirements.txt pyinstaller "pip-licenses<6"   # 6.0 crashes (KeyError license_text)
       - name: Self-test
         run: python -m lptpro --check --demo tests/demo_phone
       - name: Build program
@@ -103,7 +103,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller pip-licenses
+          pip install -r requirements.txt pyinstaller "pip-licenses<6"   # 6.0 crashes (KeyError license_text)
       - name: Self-test
         run: QT_QPA_PLATFORM=offscreen python -m lptpro --check --demo tests/demo_phone
       - name: Build program

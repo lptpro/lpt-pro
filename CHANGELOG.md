@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.10
+- Build fix only: the tool that collects the license texts for the downloads released a broken
+  version (6.0), which stopped the 0.25.9 builds. The build now uses the previous version.
+  The program itself is the same as 0.25.9.
+
 ## 0.25.9
 - Linux: the viewer now draws photos and videos itself by default (no graphics card or OpenGL
   needed), so it can't be closed by OpenGL problems on older or graphics-card-less PCs. The
