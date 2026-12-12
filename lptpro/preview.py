@@ -413,6 +413,12 @@ class ImageView(QWidget):
         p.end()
 
 
+# Windows: the smooth graphics-card display. Linux: drawn by LPT Pro itself, which works on every
+# PC (OpenGL can't start on some Linux PCs, and Qt then ends the program); "Smooth" can be chosen
+# in the viewer's ⋯ menu.
+DEFAULT_DISPLAY = "quick" if sys.platform == "win32" else "frames"
+
+
 class PreviewWindow(QWidget):
     def __init__(self, device, cache_dir: str, items_provider, local_provider, open_external, on_busy=None,
                  on_current=None, on_favorite=None):
@@ -471,8 +477,7 @@ class PreviewWindow(QWidget):
         self.full_btn.clicked.connect(self.toggle_full)
         th.addWidget(self.full_btn)
         th.addWidget(self.external_btn)
-        if sys.platform == "win32":
-            th.addWidget(self._make_settings_button())
+        th.addWidget(self._make_settings_button())
         v.addWidget(top)
 
         self.stack = QStackedWidget()
@@ -493,7 +498,7 @@ class PreviewWindow(QWidget):
             self.audio = QAudioOutput(self)
             self.player = QMediaPlayer(self)
             self.player.setAudioOutput(self.audio)
-            self._install_display(self.settings.value("video_display", "quick"))
+            self._install_display(self.settings.value("video_display", DEFAULT_DISPLAY))
             # Position is polled a few times a second instead of on every frame:
             # fewer trips into Python keeps the video smooth.
             self.tick = QTimer(self, interval=200)
@@ -721,15 +726,17 @@ class PreviewWindow(QWidget):
                 g.addAction(a)
                 menu.addAction(a)
 
-        group("Graphics chip", "gpu_choice", "auto",
-              [("auto", "Automatic (Windows decides)"), ("power", "Built-in graphics"),
-               ("performance", "Graphics card")])
-        group("Video engine", "video_engine", "ffmpeg",
-              [("ffmpeg", "Qt / FFmpeg"), ("windows", "Windows (Media Foundation)")])
+        if sys.platform == "win32":
+            group("Graphics chip", "gpu_choice", "auto",
+                  [("auto", "Automatic (Windows decides)"), ("power", "Built-in graphics"),
+                   ("performance", "Graphics card")])
+            group("Video engine", "video_engine", "ffmpeg",
+                  [("ffmpeg", "Qt / FFmpeg"), ("windows", "Windows (Media Foundation)")])
         group("Video decoding", "video_decoding", "software",
               [("software", "Processor"), ("hardware", "Graphics card")])
-        group("Video display", "video_display", "quick",
-              [("quick", "Smooth (own drawing thread)"), ("widget", "Standard")])
+        group("Video display", "video_display", DEFAULT_DISPLAY,
+              [("quick", "Smooth (graphics card, own drawing thread)"), ("widget", "Standard (graphics card)"),
+               ("frames", "Simple (no graphics card needed)")])
         menu.addSection("Video display switches at once; the others from the next start")
         btn.setMenu(menu)
         return btn

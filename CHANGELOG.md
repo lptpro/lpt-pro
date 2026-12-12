@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.9
+- Linux: the viewer now draws photos and videos itself by default (no graphics card or OpenGL
+  needed), so it can't be closed by OpenGL problems on older or graphics-card-less PCs. The
+  viewer's ⋯ menu is now on Linux too: "Smooth" (graphics card) can be chosen there.
+- Windows: the ⋯ menu also offers this "Simple" display.
+
 ## 0.25.8
 - Album mode with a big backup used more and more memory while you browsed (over 1 GB after a few
   minutes with 38,000 items). It now keeps only the most recent 600 tiles in memory; others
