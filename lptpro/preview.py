@@ -743,6 +743,11 @@ class PreviewWindow(QWidget):
 
     def _set_restart_setting(self, key, value):
         self.settings.setValue(key, value)
+        if key == "video_display" and self.player is not None and \
+                os.environ.get("QT_XCB_GL_INTEGRATION") == "none" and value != "frames":
+            log.info("video display %s chosen (from next start)", value)
+            self._show_toast("Saved. Close and reopen the app to use it.")
+            return
         if key == "video_display" and self.player is not None:
             self._install_display(value)          # this one applies right away
             self._show_toast("Video display switched.")

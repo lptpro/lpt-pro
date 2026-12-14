@@ -39,6 +39,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.25.11" date="2026-12-13">
+      <description><p>Fixes videos closing LPT Pro on Linux PCs where OpenGL can't start.</p></description>
+    </release>
     <release version="0.25.10" date="2026-12-12">
       <description><p>Same as 0.25.9 (build fix).</p></description>
     </release>

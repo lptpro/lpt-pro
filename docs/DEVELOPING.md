@@ -87,7 +87,9 @@ python -m lptpro --demo /path/to/folder          # a folder with DCIM/100APPLE/.
 - **OpenGL that can't start** (Linux, "Could not initialize GLX") makes Qt end the program, not
   raise an error. `display_check.gpu_display_ok()` tries the Qt Quick video display once per
   version in a separate process (`--display-check`); if that fails, the viewer uses the
-  "frames" display (QVideoSink frames painted by `ImageView`).
+  "frames" display (QVideoSink frames painted by `ImageView`). On Linux the app starts with
+  `QT_XCB_GL_INTEGRATION=none` unless "Smooth" was chosen and works: `QVideoFrame.toImage()`
+  also tries OpenGL, and only with no GL integration at all does it quietly use the processor.
 - **Never drop the last reference to a running QThread** (e.g. a scan when Refresh is pressed
   again): Qt ends the whole program. Keep it in a list until it finishes.
 - **MP4 copies** never touch the MOV. The waiting list in `mp4.json` is saved before the first

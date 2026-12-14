@@ -33,6 +33,7 @@ def main():
     QCoreApplication.setApplicationName(SETTINGS_NAME)
     migrate_from_test_builds()
     _apply_video_engine()
+    _linux_opengl()
     if sys.platform == "win32":
         # Own taskbar button + icon when run from source (otherwise Windows groups it under
         # python.exe). A Store (MSIX) install already has its own identity.
@@ -136,6 +137,22 @@ def _apply_video_engine():
     # Qt; a name Qt doesn't know ("none") leaves it no hardware decoder to try.
     if st.value("video_decoding", "software") == "software":
         os.environ["QT_FFMPEG_DECODING_HW_DEVICE_TYPES"] = "none"
+
+
+def _linux_opengl():
+    """Linux: start with OpenGL switched off, unless "Smooth" was chosen in the viewer's ⋯ menu
+    and OpenGL works here. On PCs where OpenGL can't start, anything that reaches for it (even
+    Qt's own video-frame conversion) makes Qt end the program; with it off, Qt uses the
+    processor instead. The window and the viewer don't need OpenGL."""
+    if not sys.platform.startswith("linux") or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        return
+    st = settings()
+    want = st.value("video_display", "frames")
+    if want in ("quick", "widget"):
+        from .display_check import gpu_display_ok
+        if gpu_display_ok(st):
+            return
+    os.environ.setdefault("QT_XCB_GL_INTEGRATION", "none")
 
 
 def _log_video_engine():

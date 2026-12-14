@@ -29,12 +29,16 @@ def gpu_display_ok(settings) -> bool:
         return True                       # always fine there
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         return True                       # tests
+    if os.environ.get("QT_XCB_GL_INTEGRATION") == "none":
+        return False                      # OpenGL switched off for this run (Linux default)
     key = f"gpu_display_ok/{__version__}"
     known = settings.value(key, "")
     if known in ("yes", "no"):
         return known == "yes"
     try:
-        kw = {"capture_output": True, "timeout": 25, "stdin": subprocess.DEVNULL}
+        env = dict(os.environ)
+        env.pop("QT_XCB_GL_INTEGRATION", None)     # the check must try the real thing
+        kw = {"capture_output": True, "timeout": 25, "stdin": subprocess.DEVNULL, "env": env}
         r = subprocess.run(_command(), **kw)
         ok = r.returncode == 0 and b"display ok" in r.stdout
         if not ok:

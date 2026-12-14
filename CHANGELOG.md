@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.11
+- Linux: LPT Pro starts with OpenGL switched off, so nothing in it can reach for OpenGL. On PCs
+  where OpenGL can't start, even Qt's own video-frame conversion did, and the program closed
+  when a video played. Choosing "Smooth" in the viewer's ⋯ menu turns OpenGL back on from the
+  next start (only if it works on that PC).
+
 ## 0.25.10
 - Build fix only: the tool that collects the license texts for the downloads released a broken
   version (6.0), which stopped the 0.25.9 builds. The build now uses the previous version.
