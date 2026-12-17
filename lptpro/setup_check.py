@@ -52,18 +52,56 @@ def _linux_usbmuxd_installed() -> bool:
         os.path.exists(p) for p in ("/usr/sbin/usbmuxd", "/usr/bin/usbmuxd", "/sbin/usbmuxd"))
 
 
-def _linux_usbmuxd_running() -> bool:
-    path = "/var/run/usbmuxd"
+USBMUXD_SOCKET = "/var/run/usbmuxd"
+
+
+_last = (0.0, "")
+
+
+def _linux_usbmuxd_state() -> str:
+    """The answer, reused for a moment (it's asked twice in a row on each connection try, on
+    the window's own thread, so a stuck service mustn't make the window wait twice)."""
+    global _last
+    import time
+    now = time.monotonic()
+    if now - _last[0] < 2.0:
+        return _last[1]
+    state = _probe_usbmuxd()
+    _last = (time.monotonic(), state)
+    return state
+
+
+def _probe_usbmuxd() -> str:
+    """"ok", "stopped" (no service), or "stuck" (it's there but doesn't answer: usbmuxd can get
+    stuck, for example after an iPhone was plugged in while locked)."""
+    path = USBMUXD_SOCKET
     if not os.path.exists(path):
-        return False
+        return "stopped"
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(0.8)
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(0.5)
         s.connect(path)
-        s.close()
-        return True
+    except ConnectionRefusedError:
+        return "stopped"           # a leftover from a service that has ended
     except OSError:
-        return False
+        return "stuck"
+    try:
+        # ask for its list of devices: a working service answers at once
+        import plistlib
+        import struct
+        body = plistlib.dumps({"MessageType": "ListDevices", "ClientVersionString": "lptpro",
+                               "ProgName": "lptpro"})
+        s.sendall(struct.pack("<IIII", 16 + len(body), 1, 8, 1) + body)
+        head = s.recv(16)
+        return "ok" if len(head) == 16 else "stuck"
+    except OSError:
+        return "stuck"
+    finally:
+        s.close()
+
+
+def _linux_usbmuxd_running() -> bool:
+    return _linux_usbmuxd_state() == "ok"
 
 
 def check() -> list[Step]:
@@ -88,13 +126,21 @@ def check() -> list[Step]:
                          "Linux needs the free usbmuxd service to talk to an iPhone over USB. Open a "
                          "terminal, run the command below, then unplug the iPhone and plug it back in.",
                          [("Copy the command", "copy", "sudo apt install usbmuxd")])]
-        if not _linux_usbmuxd_running():
+        state = _linux_usbmuxd_state()
+        # "restart" both starts a stopped service and unsticks a stuck one ("start" does
+        # nothing when it's running, even if it has stopped answering)
+        restart = [("Restart it", "run", ["pkexec", "systemctl", "restart", "usbmuxd"]),
+                   ("Copy the command", "copy", "sudo systemctl restart usbmuxd")]
+        if state == "stuck":
+            return [Step("The iPhone USB service isn’t responding",
+                         "usbmuxd is running but has stopped answering. This can happen when the "
+                         "iPhone was plugged in while it was locked. Unlock the iPhone, press "
+                         "“Restart it” and enter your password when asked.", restart)]
+        if state == "stopped":
             return [Step("Start the iPhone USB service",
                          "usbmuxd is installed but not running (it starts when an iPhone is plugged in, "
-                         "so unplugging and replugging also works). Press “Start it” and enter your "
-                         "password when asked.",
-                         [("Start it", "run", ["pkexec", "systemctl", "start", "usbmuxd"]),
-                          ("Copy the command", "copy", "sudo systemctl start usbmuxd")])]
+                         "so unplugging and replugging also works). Press “Restart it” and enter your "
+                         "password when asked.", restart)]
     return []
 
 

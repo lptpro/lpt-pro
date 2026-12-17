@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.12
+- Linux: the iPhone USB service (usbmuxd) can get stuck, for example when an iPhone is plugged in
+  while locked. LPT Pro now tells a stuck service apart from a stopped one ("The iPhone USB
+  service isn’t responding"), and its button restarts the service. Before, it only "started" it,
+  which did nothing while the stuck service was still running.
+
 ## 0.25.11
 - Linux: LPT Pro starts with OpenGL switched off, so nothing in it can reach for OpenGL. On PCs
   where OpenGL can't start, even Qt's own video-frame conversion did, and the program closed

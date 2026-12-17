@@ -1344,7 +1344,7 @@ class MainWindow(QMainWindow):
             import subprocess
             try:
                 subprocess.Popen(payload)          # e.g. pkexec asks for the password itself
-                button.setText("Starting…")
+                button.setText("Restarting…" if "restart" in payload else "Starting…")
                 QTimer.singleShot(4000, self.connect_device)
             except Exception as e:
                 button.setText("Couldn’t start it")

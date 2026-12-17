@@ -39,6 +39,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.25.12" date="2026-12-16">
+      <description><p>Linux: recognizes a stuck iPhone USB service and restarts it.</p></description>
+    </release>
     <release version="0.25.11" date="2026-12-13">
       <description><p>Fixes videos closing LPT Pro on Linux PCs where OpenGL can't start.</p></description>
     </release>
