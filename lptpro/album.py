@@ -754,7 +754,8 @@ class AlbumView(QWidget):
                 open_external=lambda x: QDesktopServices.openUrl(QUrl.fromLocalFile(self.local(x))),
                 on_busy=self._preview_busy,
                 on_current=self._follow,
-                on_favorite=lambda x: self.toggle_favorite([x]))
+                on_favorite=lambda x: self.toggle_favorite([x]),
+                thumb_provider=lambda x: self.model.thumbs.get(x.path))
         self.preview.device = self.device
         self.preview.show_item(it)
         self.preview.show()

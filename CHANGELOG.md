@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.26.0
+- **Play all** (next to Loop in the video player): the videos play one after another, in the
+  order the album shows them (with its filters and Oldest first). Photos and Live Photo clips
+  are skipped. With Loop on, it starts again from the first after the last; with Loop off it
+  stops after the last. While it's on, ← / → jump to the previous / next video at any time.
+  Remembered.
+- No black flash when a video opens: its album tile shows until the video's first picture is
+  there.
+- Connecting an iPhone: after "Unlock your iPhone" LPT Pro keeps trying by itself (before, it
+  stopped until the iPhone was unplugged and plugged back in), and while it waits for you to
+  tap "Trust" it says so ("Waiting for your iPhone…") instead of showing nothing.
+
 ## 0.25.12
 - Linux: the iPhone USB service (usbmuxd) can get stuck, for example when an iPhone is plugged in
   while locked. LPT Pro now tells a stuck service apart from a stopped one ("The iPhone USB

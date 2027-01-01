@@ -1289,6 +1289,23 @@ class MainWindow(QMainWindow):
         w.scanned.connect(self.on_scanned)
         self.scan_worker = w
         w.start()
+        # still trying after a moment (often: the iPhone is waiting for "Trust"): say so, also
+        # for a background try, so the screen never sits there looking like nothing happens
+        QTimer.singleShot(2500, lambda w=w: self._still_connecting(w))
+
+    def _still_connecting(self, w):
+        if w is not self.scan_worker or not w.isRunning() or self.connected:
+            return
+        from . import setup_check
+        step = setup_check.waiting_step()
+        if getattr(self, "_last_fail", None) != step.title:
+            log.info("connecting is taking a while: waiting for the iPhone (unlock / Trust)")
+        self._last_fail = step.title
+        self.device_label.setText("Waiting for the iPhone…")
+        self.device_label.setProperty("ok", False)
+        self.device_label.style().polish(self.device_label)
+        self._show_setup(step)
+        self.set_status(step.title)
 
     def _auto_retry(self):
         if not self.connected and not self.manual_disconnect:
@@ -1356,8 +1373,11 @@ class MainWindow(QMainWindow):
         steps = setup_check.check() if isinstance(self.device, AfcBackend) else []
         if steps:
             log.info("setup needed: %s", steps[0].title)
-        elif "Trust" in msg:
+        elif "Trust" in msg or "Unlock" in msg or "passcode" in msg:
             steps = [setup_check.trust_step()]
+            if msg != getattr(self, "_last_msg", None):
+                log.info("connect: %s", msg)
+        self._last_msg = msg
         self.connected = False
         if getattr(self, "_quiet", False):
             # a background check found nothing new: leave the screen exactly as it is
@@ -1884,7 +1904,8 @@ class MainWindow(QMainWindow):
                                           else None),
                 open_external=self.open_external,
                 on_busy=self._preview_busy,
-                on_current=lambda x: follow_viewer(self.model, self.grid, x))
+                on_current=lambda x: follow_viewer(self.model, self.grid, x),
+                thumb_provider=lambda x: self.model.thumbs.get(x.path))
         self.preview.show_item(it)
         self.preview.show()
         self.preview.raise_()

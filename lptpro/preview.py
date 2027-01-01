@@ -421,7 +421,7 @@ DEFAULT_DISPLAY = "quick" if sys.platform == "win32" else "frames"
 
 class PreviewWindow(QWidget):
     def __init__(self, device, cache_dir: str, items_provider, local_provider, open_external, on_busy=None,
-                 on_current=None, on_favorite=None):
+                 on_current=None, on_favorite=None, thumb_provider=None):
         super().__init__(None, Qt.Window)
         self.on_busy = on_busy or (lambda busy: None)   # pause background work while a video plays
         self.on_current = on_current or (lambda it: None)   # the grid follows what's shown here
@@ -429,6 +429,7 @@ class PreviewWindow(QWidget):
         self.settings = settings()
         self.device, self.cache_dir = device, cache_dir
         self.items_provider = items_provider        # () -> list[MediaItem] in grid order
+        self.thumb_provider = thumb_provider or (lambda it: None)   # (MediaItem) -> its tile (QPixmap)
         self.local_provider = local_provider        # (MediaItem) -> PC path or None
         self.open_external = open_external          # (MediaItem) -> None
         self.item: MediaItem | None = None
@@ -507,6 +508,7 @@ class PreviewWindow(QWidget):
             self.player.playbackStateChanged.connect(self._on_state)
             self.player.errorOccurred.connect(self._on_error)
             self.player.tracksChanged.connect(self._pick_audio)
+            self.player.mediaStatusChanged.connect(self._on_media_status)
         # big arrows on the left and right sides (beside the picture, never covering it)
         stage = QHBoxLayout()
         stage.setContentsMargins(0, 0, 0, 0)
@@ -542,6 +544,13 @@ class PreviewWindow(QWidget):
         self.loop_btn.setToolTip("Play the video over and over")
         self.loop_btn.setChecked(self.settings.value("loop", True, type=bool))
         self.loop_btn.toggled.connect(self._on_loop)
+        self.playall_btn = QPushButton("▶▶  Play all", objectName="chip")
+        self.playall_btn.setCheckable(True)
+        self.playall_btn.setToolTip("Play the videos one after another, in the album's order\n"
+                                    "(with Loop: start again from the first after the last)\n"
+                                    "← / →: previous / next video")
+        self.playall_btn.setChecked(self.settings.value("play_all", False, type=bool))
+        self.playall_btn.toggled.connect(self._on_play_all)
         self.mute_btn = QPushButton("🔊")
         self.mute_btn.setFixedWidth(40)
         self.mute_btn.setCheckable(True)
@@ -557,19 +566,21 @@ class PreviewWindow(QWidget):
         ch.addWidget(self.seek, 1)
         ch.addWidget(self.time_label)
         ch.addWidget(self.loop_btn)
+        ch.addWidget(self.playall_btn)
         ch.addSpacing(6)
         ch.addWidget(self.mute_btn)
         ch.addWidget(self.volume)
         v.addWidget(self.controls)
         self.controls.hide()
         # keyboard always goes to the window (arrows = next/prev, Space = play/pause)
-        for wdg in (self.play_btn, self.seek, self.loop_btn, self.mute_btn, self.volume, self.external_btn):
+        for wdg in (self.play_btn, self.seek, self.loop_btn, self.playall_btn, self.mute_btn, self.volume,
+                    self.external_btn):
             wdg.setFocusPolicy(Qt.NoFocus)
         if self.player:
             self._on_volume(self.volume.value())
             self._on_loop(self.loop_btn.isChecked())
 
-        self._keys = {Qt.Key_Left: lambda: self.step(-1), Qt.Key_Right: lambda: self.step(1),
+        self._keys = {Qt.Key_Left: lambda: self.arrow(-1), Qt.Key_Right: lambda: self.arrow(1),
                       Qt.Key_Space: self.toggle_play, Qt.Key_Escape: self._escape,
                       Qt.Key_F: self._favorite, Qt.Key_Tab: self.toggle_full,
                       Qt.Key_0: self._fit_all}
@@ -865,12 +876,24 @@ class PreviewWindow(QWidget):
         if it.kind == "video" and self.player is None and not preview_only:
             self._show_message("Video playback isn’t installed. Use “Open in another app”.")
             return
+        # A video shows its album tile until its first picture is there (the same picture, so no
+        # black in between, also when it opens straight from the album).
+        placeholder = False
+        if it.kind == "video" and not preview_only:
+            try:
+                pm = self.thumb_provider(it)
+            except Exception:
+                pm = None
+            if pm is not None and not pm.isNull():
+                self.image_view.set_image(pm.toImage())
+                self.stack.setCurrentIndex(0)
+                placeholder = True
         # Keep the picture you're looking at until the next one is ready: "Loading…" only
         # appears if that takes a noticeable moment (no black flash when stepping through).
         text = "Getting it from the iPhone…" if not local else "Loading…"
         if (self.stack.currentIndex() == 0 and not self.image_view._pm.isNull()) or self.stack.currentIndex() == 2:
             token = self._token
-            QTimer.singleShot(350, lambda: token == self._token and self._waiting_for(token) and
+            QTimer.singleShot(2000 if placeholder else 350, lambda: token == self._token and self._waiting_for(token) and
                               self._show_message(text))
         else:
             self._show_message(text)
@@ -881,6 +904,46 @@ class PreviewWindow(QWidget):
         self.loader.failed.connect(self._on_failed)
         self.loader.start()
         self._update_nav()
+
+    def arrow(self, d: int):
+        """← / →: with Play all on and a video showing, the previous / next video (photos and
+        Live Photo clips skipped); otherwise the previous / next item."""
+        if self.play_all and self.item is not None and self.item.kind == "video":
+            self.next_video(d, wrap=self.loop_btn.isChecked())
+        else:
+            self.step(d)
+
+    def _videos(self):
+        return [x for x in self.items_provider() if x.kind == "video" and not x.extra.get("live")]
+
+    def next_video(self, d: int, wrap: bool = False) -> bool:
+        vids = self._videos()
+        if not vids or self.item is None:
+            return False
+        try:
+            i = next(k for k, x in enumerate(vids) if x.path == self.item.path)
+        except StopIteration:
+            # (a Live Photo clip, say): the nearest video in that direction, in album order
+            items = self.items_provider()
+            pos = {x.path: k for k, x in enumerate(items)}
+            here = pos.get(self.item.path, 0)
+            after = [v for v in vids if pos.get(v.path, 0) > here] if d > 0 else \
+                    [v for v in vids if pos.get(v.path, 0) < here][::-1]
+            if after:
+                target = after[0]
+            elif wrap:
+                target = vids[0] if d > 0 else vids[-1]
+            else:
+                return False
+            self.show_item(target)
+            return True
+        j = i + d
+        if not 0 <= j < len(vids):
+            if not wrap:
+                return False
+            j %= len(vids)
+        self.show_item(vids[j])
+        return True
 
     def step(self, d: int):
         items = self.items_provider()
@@ -1013,8 +1076,29 @@ class PreviewWindow(QWidget):
             self.mute_btn.setChecked(False)
 
     def _on_loop(self, on):
-        self.player.setLoops(QMediaPlayer.Infinite if on else 1)
         self.settings.setValue("loop", on)
+        self._apply_loops()
+
+    def _on_play_all(self, on):
+        self.settings.setValue("play_all", on)
+        self._apply_loops()
+        log.info("play all: %s", "on" if on else "off")
+
+    @property
+    def play_all(self) -> bool:
+        return self.playall_btn.isChecked() and self.player is not None
+
+    def _apply_loops(self):
+        # Play all: each video plays once, then the next one starts (Loop then means the whole
+        # list). Otherwise Loop repeats the one video.
+        one = self.play_all or not self.loop_btn.isChecked()
+        self.player.setLoops(1 if one else QMediaPlayer.Infinite)
+
+    def _on_media_status(self, status):
+        if status == QMediaPlayer.EndOfMedia and self.play_all and self.item is not None \
+                and self.item.kind == "video":
+            if not self.next_video(1, wrap=self.loop_btn.isChecked()):
+                log.info("play all: reached the last video")
 
     def _on_error(self, *_):
         if self.player and self.player.error() != QMediaPlayer.NoError:

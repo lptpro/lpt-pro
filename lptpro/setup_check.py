@@ -144,8 +144,15 @@ def check() -> list[Step]:
     return []
 
 
+def waiting_step() -> Step:
+    return Step("Waiting for your iPhone…",
+                "LPT Pro is connecting. Unlock the iPhone and keep it unlocked for a moment. If it "
+                "asks “Trust This Computer?”, tap Trust and enter the iPhone passcode. LPT Pro "
+                "carries on by itself; there’s no need to unplug the iPhone.")
+
+
 def trust_step() -> Step:
     return Step("Unlock your iPhone and tap “Trust”",
                 "The service is running. Unlock the iPhone (and keep it unlocked for a moment): "
                 "it will ask “Trust This Computer?”. Tap Trust and enter the iPhone passcode. "
-                "The app connects by itself.")
+                "LPT Pro keeps trying and connects by itself; there’s no need to unplug the iPhone.")
